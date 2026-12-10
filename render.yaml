@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: universal-video-downloader
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"

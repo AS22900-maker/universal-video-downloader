@@ -1,0 +1,1411 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="099a9b467a3f2407cda6fd629fe4eaaca2ab3afd" content="099a9b467a3f2407cda6fd629fe4eaaca2ab3afd">
+<meta name="86ae767b9834741dc723f57a2eeff0c5ed4025e3" content="86ae767b9834741dc723f57a2eeff0c5ed4025e3">
+<meta name="referrer" content="no-referrer-when-downgrade">
+<title>محمّل الفيديوهات | Universal Video Downloader</title>
+<meta name="description" content="حمّل الفيديوهات والصوتيات وقوائم التشغيل من أكثر من 1000 موقع — بجودة حتى 4K، مع اقتطاع زمني وصيغ صوت متعددة — مباشرة من متصفحك، مجاناً وبدون تسجيل.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ===== Light professional website theme (reference: SaveFrom / Loader.to / AnyLink patterns) ===== */
+  :root{
+    color-scheme:light;
+    --bg:#f4f7f5; --surface:#ffffff; --surface-2:#f8faf9;
+    --line:#e2e8f0; --line-strong:#cbd5e1;
+    --text:#0f172a; --muted:#52607a; --faint:#8593ab;
+    --green:#059669; --green-dark:#047857; --green-soft:#ecfdf5; --green-line:#a7f3d0;
+    --red:#dc2626;
+    --shadow-tool:0 24px 60px -24px rgba(15,23,42,.22), 0 4px 16px -6px rgba(15,23,42,.10);
+    --shadow-card:0 10px 30px -14px rgba(15,23,42,.18);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Cairo","Segoe UI",Tahoma,sans-serif;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  button{font-family:inherit}
+  a{color:var(--green-dark); text-decoration:none}
+  ::selection{background:rgba(5,150,105,.22)}
+  :focus-visible{outline:3px solid rgba(5,150,105,.5); outline-offset:2px; border-radius:8px}
+  .hidden{display:none!important}
+  .container{width:min(1140px,calc(100% - 40px)); margin-inline:auto; position:relative; z-index:1}
+
+  /* خلفية فاتحة ناعمة */
+  .bgfx{position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden}
+  .bgfx .glow{position:absolute; border-radius:50%; filter:blur(110px)}
+  .bgfx .g1{width:620px; height:620px; background:rgba(16,185,129,.13); top:-280px; inset-inline-start:-180px}
+  .bgfx .g2{width:520px; height:520px; background:rgba(16,185,129,.09); top:24%; inset-inline-end:-220px}
+  .bgfx .g3{width:560px; height:560px; background:rgba(245,158,11,.07); bottom:-280px; inset-inline-start:24%}
+  .bgfx .gridlines{
+    position:absolute; inset:0;
+    background-image:linear-gradient(rgba(15,23,42,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(15,23,42,.045) 1px,transparent 1px);
+    background-size:48px 48px;
+    -webkit-mask-image:radial-gradient(ellipse 95% 55% at 50% 0%,#000 25%,transparent 72%);
+            mask-image:radial-gradient(ellipse 95% 55% at 50% 0%,#000 25%,transparent 72%);
+  }
+
+  /* ===== شريط التنقل الأبيض ===== */
+  header.site-nav{
+    position:sticky; top:0; z-index:60;
+    background:rgba(255,255,255,.92); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line); box-shadow:0 2px 14px -6px rgba(15,23,42,.12);
+  }
+  /* شريط التنقل باتجاه فيزيائي ثابت لا ينقلب مع اللغة — زر اللغة لا يتحرك أبداً */
+  .nav{display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:14px; min-height:68px; direction:ltr}
+  .brand{display:flex; align-items:center; gap:11px; color:var(--text); flex:none}
+  .brand .mark{
+    width:44px; height:44px; flex:none; border-radius:12px;
+    background:linear-gradient(145deg,#059669,#047857);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 8px 20px -8px rgba(5,150,105,.6);
+  }
+  .brand .mark svg{stroke:#fff}
+  .brand b{display:block; font-size:17px; font-weight:800; line-height:1.4; color:var(--text)}
+  .brand small{display:block; font-family:Inter,sans-serif; font-size:9px; font-weight:700; letter-spacing:.24em; color:var(--faint)}
+  .navlinks{display:flex; gap:4px; justify-self:center; margin-inline-start:0}
+  .navlinks a{color:#3d4a63; font-weight:700; font-size:14.5px; padding:9px 13px; border-radius:10px; transition:.15s}
+  .navlinks a:hover{color:var(--green-dark); background:var(--green-soft)}
+  .nav-actions{display:flex; align-items:center; gap:12px; direction:ltr}
+  .lang-btn{
+    height:38px; min-width:98px; text-align:center; padding:0 16px; flex:none; border-radius:10px; cursor:pointer;
+    background:#fff; border:1.5px solid var(--line-strong);
+    color:var(--green-dark); font-weight:700; font-size:13px; transition:.18s;
+  }
+  .lang-btn:hover{border-color:var(--green); background:var(--green-soft)}
+  .nav-cta{
+    flex:none; display:inline-flex; align-items:center; justify-content:center; gap:7px; height:40px; width:154px; padding:0 10px; white-space:nowrap;
+    border-radius:10px; background:var(--green); color:#fff;
+    font-weight:800; font-size:13.5px; box-shadow:0 8px 20px -8px rgba(5,150,105,.55); transition:.18s;
+  }
+  .nav-cta:hover{background:var(--green-dark); color:#fff}
+
+  /* ===== الهيرو ===== */
+  .hero{padding:clamp(40px,6vw,72px) 0 0; text-align:center}
+  .hero-badge{
+    display:inline-flex; align-items:center; gap:9px;
+    background:#fff; border:1px solid var(--green-line);
+    color:var(--green-dark); font-weight:700; font-size:13px; padding:8px 18px; border-radius:999px;
+    box-shadow:0 4px 14px -6px rgba(15,23,42,.12);
+  }
+  .hero-badge i{width:8px; height:8px; border-radius:50%; background:#10b981; box-shadow:0 0 0 4px rgba(16,185,129,.18)}
+  .hero h1{
+    margin:20px auto 13px; max-width:880px;
+    font-size:clamp(33px,5.2vw,56px); font-weight:900; line-height:1.5; color:var(--text);
+  }
+  .hero h1 .grad{color:var(--green-dark)}
+  .hero .lead{margin:0 auto; max-width:700px; color:var(--muted); font-size:clamp(15px,2vw,18px); line-height:1.95; font-weight:600}
+
+  /* ===== لوحة الأداة البيضاء ===== */
+  /* بلا صندوق: الأداة جزء متصل من سطح الصفحة نفسه (مثل SaveFrom/AnyLink) */
+  .tool{
+    position:relative; max-width:880px; margin:30px auto 0; text-align:start;
+    background:transparent; border:none; box-shadow:none;
+    padding:0; scroll-margin-top:92px;
+  }
+  .steps{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px}
+  .step-pill{
+    display:inline-flex; align-items:center; gap:8px;
+    background:transparent; border:none;
+    border-radius:999px; padding:4px 2px; font-size:13.5px; font-weight:700; color:var(--muted);
+  }
+  html[dir="ltr"] .step-pill{padding:6px 7px 6px 14px}
+  .step-pill .n{
+    width:22px; height:22px; border-radius:50%; flex:none;
+    background:var(--green); color:#fff;
+    font-family:Inter,sans-serif; font-size:12px; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .lbl{display:block; font-size:14.5px; font-weight:800; color:var(--text); margin-bottom:8px}
+  .row{display:flex; align-items:center; gap:10px; margin-top:13px}
+  .lbl-inline{font-size:13.5px; font-weight:700; color:var(--muted); flex:none}
+  input[type="text"], textarea, select{
+    background:#fff; border:1.5px solid var(--line-strong); border-radius:12px;
+    color:var(--text); font-family:inherit; font-size:14px;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  input[type="text"]:focus, textarea:focus, select:focus{
+    outline:none; border-color:var(--green); box-shadow:0 0 0 4px rgba(5,150,105,.15);
+  }
+  input:disabled, textarea:disabled, select:disabled{opacity:.5; cursor:not-allowed}
+  textarea#url{
+    flex:1; min-width:0; min-height:52px; max-height:124px; resize:vertical;
+    padding:13px 15px; line-height:1.7; font-size:14px; font-weight:500;
+    font-family:Inter,"Segoe UI",sans-serif; direction:ltr; text-align:left;
+  }
+  textarea#url::placeholder{color:#94a3b8}
+  select#qualitySel{flex:1; min-width:0; height:48px; padding:0 12px; cursor:pointer; font-weight:700; color:var(--text)}
+  .options{
+    background:transparent; border:none; border-top:1px solid var(--line);
+    border-radius:0; padding:14px 0 0; margin-top:18px;
+  }
+  .options .row{margin-top:12px}
+  .btn{
+    height:48px; padding:0 20px; flex:none; border-radius:12px; cursor:pointer;
+    background:#fff; border:1.5px solid var(--line-strong); color:#26334d;
+    font-size:14px; font-weight:700; transition:.16s;
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  }
+  .btn:hover:not(:disabled){border-color:var(--green); color:var(--green-dark); background:var(--green-soft)}
+  .btn:disabled{opacity:.5; cursor:not-allowed}
+  .btn.primary{
+    background:linear-gradient(180deg,#059669,#047857); border-color:transparent; color:#fff;
+    font-weight:800; font-size:15.5px; width:232px; padding-inline:10px;
+    box-shadow:0 10px 24px -8px rgba(5,150,105,.55);
+  }
+  .btn.primary:hover:not(:disabled){background:linear-gradient(180deg,#047857,#065f46); color:#fff}
+  .btn.danger{background:var(--red); border-color:var(--red); color:#fff}
+  .btn.danger:hover{background:#b91c1c; border-color:#b91c1c; color:#fff}
+
+  /* مفاتيح تبديل واضحة */
+  .chk{display:inline-flex; align-items:center; gap:9px; font-size:14px; font-weight:700; color:#26334d; cursor:pointer; flex:none}
+  .chk input[type="checkbox"].switch{
+    appearance:none; -webkit-appearance:none; position:relative; flex:none;
+    width:44px; height:25px; border-radius:999px; margin:0; cursor:pointer;
+    background:#cbd5e1; border:1px solid #b6c2d4;
+    transition:background .18s, border-color .18s;
+  }
+  .chk input[type="checkbox"].switch::after{
+    content:""; position:absolute; top:2px; left:3px; width:19px; height:19px; border-radius:50%;
+    background:#fff; box-shadow:0 1px 4px rgba(15,23,42,.3); transition:transform .18s;
+  }
+  .chk input[type="checkbox"].switch:checked{background:var(--green); border-color:var(--green)}
+  .chk input[type="checkbox"].switch:checked::after{transform:translateX(19px)}
+  .chk input[type="radio"]{width:17px; height:17px; accent-color:var(--green); cursor:pointer; margin:0; flex:none}
+  .chk input:disabled{opacity:.5; cursor:not-allowed}
+  .chk:has(input.switch){min-width:178px}
+  .optsrow{flex-wrap:wrap; gap:10px 20px}
+  .clipbox{display:inline-flex; align-items:center; gap:8px; font-size:13.5px; font-weight:700; color:var(--muted); flex-wrap:wrap}
+  .timein{
+    width:108px; height:42px; padding:0 8px; text-align:center;
+    font-family:Inter,sans-serif; font-size:13.5px; font-weight:700; direction:ltr;
+  }
+  .fallbackbox{display:inline-flex; align-items:center; gap:16px; flex-wrap:wrap}
+  .btnrow{flex-wrap:wrap}
+  #checkBtn{width:132px}
+  #pasteBtn{width:124px}
+  .hint{color:var(--faint); font-size:12.5px; font-weight:600; margin-inline-start:auto}
+
+  .progress-wrap{
+    height:9px; margin-top:16px; border-radius:99px; overflow:hidden;
+    background:#e2e8f0; border:1px solid var(--line);
+  }
+  .progress-fill{height:100%; width:0; background:linear-gradient(90deg,#059669,#34d399); transition:width .3s ease}
+  .progress-fill.indet{width:40%; animation:indet 1.15s ease-in-out infinite}
+  @keyframes indet{0%{margin-inline-start:-40%}100%{margin-inline-start:100%}}
+  html[dir="ltr"] .progress-fill.indet{animation-name:indet-ltr}
+  @keyframes indet-ltr{0%{margin-left:-40%}100%{margin-left:100%}}
+  .status{margin-top:10px; font-size:13.5px; font-weight:600; color:var(--muted); min-height:23px; line-height:1.85}
+  .status.ok{color:var(--green-dark)}
+  .status.err{color:var(--red)}
+  .status.accent{color:var(--green-dark)}
+  .logbox{
+    margin-top:6px; height:134px; overflow-y:auto; overscroll-behavior:contain;
+    background:#f8fafc; border:1px solid var(--line); border-radius:12px;
+    padding:9px 12px; font-size:12.5px; line-height:1.95; color:#334155;
+    scrollbar-width:thin; scrollbar-color:#cbd5e1 transparent;
+  }
+  .logbox .ll{white-space:pre-wrap; overflow-wrap:anywhere; min-height:1.95em}
+  .logbox .ll.err{color:var(--red)}
+  .logbox .ll.ok{color:var(--green-dark)}
+  .logbox .ll.accent{color:#b45309}
+
+  .trust-row{display:flex; flex-wrap:wrap; justify-content:center; gap:9px; margin-top:22px}
+  .trust-pill{
+    display:inline-flex; align-items:center; gap:7px;
+    background:transparent; border:none;
+    color:#3d4a63; font-size:13.5px; font-weight:700; padding:6px 4px;
+  }
+  .trust-pill::before{content:"✓"; color:var(--green); font-weight:900}
+
+  /* ===== أقسام الموقع ===== */
+  section.block{padding:clamp(52px,7vw,84px) 0 0; border-top:1px solid var(--line)}
+  h2.sec{font-size:clamp(25px,3.6vw,36px); font-weight:900; text-align:center; margin:0 0 9px; line-height:1.55; color:var(--text)}
+  h2.sec .grad{color:var(--green-dark)}
+  h2.sec::after{
+    content:""; display:block; width:52px; height:4px; border-radius:99px;
+    background:var(--green); margin:14px auto 0;
+  }
+  p.secsub{text-align:center; color:var(--muted); margin:16px auto 0; max-width:640px; line-height:1.95; font-weight:600; font-size:15px}
+  .ad-slot{
+    display:none; border:1.5px dashed var(--line-strong); border-radius:14px;
+    color:var(--faint); text-align:center; padding:12px; margin:30px auto 0;
+    max-width:728px; font-size:12px; font-weight:700; background:#fff;
+  }
+  .ad-slot.has-ad{display:block; border:none; background:transparent; padding:0}
+  .sites-panel{
+    margin-top:24px; background:transparent; border:none;
+    padding:20px 0 0;
+  }
+  .sites-chips{display:flex; flex-wrap:wrap; justify-content:center; gap:9px}
+  .site-chip{
+    font-family:Inter,sans-serif; font-weight:700; font-size:13.5px; color:#26334d;
+    background:var(--surface-2); border:1px solid var(--line);
+    border-radius:999px; padding:9px 19px; transition:.16s;
+  }
+  .site-chip:hover{border-color:var(--green); color:var(--green-dark); background:var(--green-soft)}
+  .site-chip.more{background:var(--green); border-color:var(--green); color:#fff; font-weight:800}
+  .grid4{display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:30px}
+  .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:30px}
+  .card{
+    background:transparent; border:none; border-radius:0; padding:6px 4px;
+  }
+  .card:hover{transform:none}
+  .card .ic{
+    width:50px; height:50px; border-radius:14px; margin-bottom:14px;
+    background:var(--green-soft); border:1px solid var(--green-line); color:var(--green-dark);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .card h3{margin:0 0 7px; font-size:16.5px; font-weight:800; color:var(--text); line-height:1.6}
+  .card p{margin:0; color:var(--muted); font-size:13.5px; line-height:1.95; font-weight:600}
+  .step-card{text-align:center}
+  .step-card .num{
+    width:52px; height:52px; margin:0 auto 14px; border-radius:50%;
+    background:var(--green); color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    font-family:Inter,sans-serif; font-weight:800; font-size:20px;
+    box-shadow:0 10px 22px -8px rgba(5,150,105,.55);
+  }
+  .faq{max-width:800px; margin:26px auto 0}
+  details{
+    background:transparent; border:none; border-bottom:1px solid var(--line); border-radius:0;
+    padding:4px 2px; margin-top:0;
+  }
+  details:first-of-type{border-top:1px solid var(--line)}
+  details:hover{border-bottom-color:var(--green)}
+  details summary{cursor:pointer; font-weight:800; font-size:15px; color:var(--text); padding:15px 0; list-style:none; line-height:1.8}
+  details summary::-webkit-details-marker{display:none}
+  details p{color:var(--muted); line-height:1.95; font-size:13.5px; font-weight:600; margin:0 2px 16px}
+  .cta-band{
+    margin-top:clamp(52px,7vw,80px); margin-inline:calc(50% - 50vw);
+    border-radius:0; text-align:center; color:#fff;
+    background:linear-gradient(135deg,#065f46,#059669 60%,#047857);
+    padding:clamp(40px,6vw,64px) 20px;
+  }
+  .cta-band h2{margin:0 0 10px; font-size:clamp(24px,3.6vw,36px); font-weight:900; line-height:1.55}
+  .cta-band p{margin:0 auto 24px; max-width:560px; font-weight:600; line-height:1.95; color:#d1fae5}
+  .cta-band a.btn-white{
+    display:inline-flex; align-items:center; gap:9px; background:#fff; color:var(--green-dark);
+    font-weight:800; font-size:15.5px; padding:14px 32px; border-radius:12px; transition:.2s;
+    box-shadow:0 14px 28px -10px rgba(0,0,0,.35);
+  }
+  .cta-band a.btn-white:hover{transform:translateY(-2px); background:var(--green-soft)}
+
+  /* ===== الفوتر الداكن المحايد ===== */
+  footer.site{background:#111827; margin-top:clamp(52px,7vw,80px); padding:48px 0 26px}
+  .foot-grid{display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:32px}
+  footer .brand b{color:#f1f5f9}
+  footer .about{color:#94a3b8; font-size:13.5px; line-height:1.95; font-weight:600; max-width:360px; margin-top:13px}
+  footer h4{color:#f1f5f9; margin:0 0 13px; font-size:15px; font-weight:800}
+  footer ul{list-style:none; margin:0; padding:0}
+  footer li{margin-bottom:9px}
+  footer li a{color:#9aa7bd; font-weight:600; font-size:14px}
+  footer li a:hover{color:#34d399}
+  .foot-bottom{border-top:1px solid rgba(255,255,255,.10); margin-top:34px; padding-top:19px; text-align:center; color:#7c8aa0; font-size:12.5px; line-height:2; font-weight:600}
+  .foot-bottom .ver{font-family:Inter,sans-serif; direction:ltr; unicode-bidi:isolate; color:#9aa7bd}
+
+  /* ===== تابلت ===== */
+  @media (max-width:1023px){
+    .grid4{grid-template-columns:repeat(2,1fr)}
+    .navlinks{display:none}
+  }
+
+  /* ===== جوال: صفحة مخصصة ===== */
+  @media (max-width:767px){
+    .container{width:calc(100% - 24px)}
+    .nav{min-height:60px}
+    .brand .mark{width:40px; height:40px}
+    .brand b{font-size:15px}
+    .nav-cta{display:none}
+    .hero{padding-top:28px}
+    .hero h1{font-size:30px; line-height:1.55}
+    .hero .lead{font-size:14.5px}
+    .tool{margin-top:22px; border-radius:0; padding:0}
+    .steps{display:none}
+    .lbl{font-size:14.5px}
+    textarea#url{min-height:54px; font-size:14px}
+    .row.urlrow{flex-wrap:wrap}
+    select#qualitySel{height:52px; font-size:14.5px}
+    .btn{height:50px; font-size:14.5px}
+    .chk{font-size:14.5px; padding:8px 2px}
+    .chk input[type="checkbox"].switch{width:48px; height:28px}
+    .chk input[type="checkbox"].switch::after{width:22px; height:22px}
+    .chk input[type="checkbox"].switch:checked::after{transform:translateX(20px)}
+    .clipbox{flex:1 1 100%}
+    .timein{flex:1; min-width:104px; height:48px; font-size:14px}
+    .logbox{height:104px}
+    .grid4,.grid3{grid-template-columns:1fr}
+    .foot-grid{grid-template-columns:1fr; gap:24px}
+    .wrap-pad{padding-bottom:104px}
+    /* شريط الإجراءات السفلي الثابت — خاص بالجوال */
+    .btnrow{
+      position:fixed; inset-inline:0; bottom:0; z-index:70; margin:0;
+      flex-wrap:nowrap; align-items:stretch;
+      background:rgba(255,255,255,.96); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+      border-top:1.5px solid var(--line-strong); box-shadow:0 -8px 24px -12px rgba(15,23,42,.25);
+      padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    }
+    .btnrow .hint{display:none}
+    .btnrow #downloadBtn{flex:1; height:54px; font-size:15.5px; border-radius:13px}
+    .btnrow #checkBtn{height:54px; width:122px; padding-inline:10px; border-radius:13px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important; transition:none!important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+<div class="bgfx" aria-hidden="true">
+  <span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span><span class="gridlines"></span>
+</div>
+
+<header class="site-nav">
+  <div class="container">
+    <nav class="nav" aria-label="التنقل الرئيسي">
+      <a class="brand" href="#">
+        <span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg></span>
+        <span><b data-i18n="title">محمل الوسائط الشامل</b><small>UNIVERSAL DOWNLOADER</small></span>
+      </a>
+      <div class="navlinks">
+        <a href="#features" data-i18n="nav_features">المميزات</a>
+        <a href="#sites" data-i18n="nav_sites">المواقع المدعومة</a>
+        <a href="#how" data-i18n="nav_how">طريقة الاستخدام</a>
+        <a href="#faq" data-i18n="nav_faq">الأسئلة الشائعة</a>
+      </div>
+      <div class="nav-actions" dir="ltr">
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+        <a class="nav-cta" href="#tool">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg>
+          <span data-i18n="nav_cta">حمّل الآن</span>
+        </a>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<div class="container wrap-pad">
+  <!-- الهيرو + الأداة -->
+  <section class="hero">
+    <span class="hero-badge"><i></i><span data-i18n="hero_badge">مجاني بالكامل — بدون إنشاء حساب</span></span>
+    <h1><span data-i18n="hero_h">حمّل أي فيديو من أي موقع</span> <span class="grad" data-i18n="hero_grad">في ثوانٍ</span></h1>
+    <p class="lead" data-i18n="hero_sub">الصق الرابط في الأسفل، اختر الجودة أو الصوت أو مقطع الاقتطاع، واحفظ الملف مباشرة على جهازك — مجاناً وبدون تسجيل.</p>
+
+    <main class="tool" id="tool">
+      <div class="steps" aria-hidden="true">
+        <span class="step-pill"><span class="n">1</span><span data-i18n="step1">الصق الرابط</span></span>
+        <span class="step-pill"><span class="n">2</span><span data-i18n="step2">اختر الجودة</span></span>
+        <span class="step-pill"><span class="n">3</span><span data-i18n="step3">حمّل الملف</span></span>
+      </div>
+
+      <label class="lbl" for="url" data-i18n="url_lbl">رابط الفيديو أو قائمة التشغيل (أو عدة روابط):</label>
+      <div class="row">
+        <textarea id="url" rows="1" placeholder="https://…" autocomplete="off" inputmode="url" spellcheck="false"></textarea>
+        <button class="btn" id="pasteBtn" type="button" data-i18n="paste">لصق الرابط</button>
+      </div>
+
+      <div class="options">
+      <div class="row">
+        <label class="lbl-inline" for="qualitySel" data-i18n="quality_lbl">الجودة / الصيغة:</label>
+        <select id="qualitySel"></select>
+      </div>
+
+      <div class="row optsrow">
+        <label class="chk"><input type="checkbox" class="switch" id="audioOnly"> <span data-i18n="audio_only">صوت فقط</span></label>
+        <label class="chk"><input type="checkbox" class="switch" id="clipChk"> <span data-i18n="clip_chk">اقتطاع فترة زمنية محددة:</span></label>
+        <span id="clipBox" class="clipbox hidden">
+          <span data-i18n="from">من:</span><input type="text" id="clipStart" class="timein" value="00:00:00" dir="ltr" inputmode="numeric" autocomplete="off">
+          <span data-i18n="to">إلى:</span><input type="text" id="clipEnd" class="timein" value="00:01:00" dir="ltr" inputmode="numeric" autocomplete="off">
+          <span id="clipHint"></span>
+        </span>
+      </div>
+
+      <div class="row optsrow" id="engineRow">
+        <label class="chk"><input type="checkbox" class="switch" id="turboChk"> <span id="turboLbl">وضع التوربو السريع (Aria2c)</span></label>
+        <span id="fallbackBox" class="fallbackbox hidden">
+          <label class="chk"><input type="radio" name="fallback" value="lower" checked> <span data-i18n="pl_lower">أقرب دقة أقل</span></label>
+          <label class="chk"><input type="radio" name="fallback" value="higher"> <span data-i18n="pl_higher">أقرب دقة أعلى</span></label>
+        </span>
+      </div>
+      </div>
+
+      <div class="row btnrow">
+        <button class="btn primary" id="downloadBtn" type="button">بدء التحميل الآن</button>
+        <button class="btn" id="checkBtn" type="button" data-i18n="check">فحص الرابط</button>
+        <span class="hint" data-i18n="hint_browser">يُحفظ الملف في مجلد تنزيلات متصفحك</span>
+      </div>
+
+      <div class="progress-wrap hidden" id="progressWrap"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="status" id="statusLine" role="status" aria-live="polite">البرنامج جاهز للعمل</div>
+      <div class="logbox" id="logBox" aria-live="polite"></div>
+    </main>
+
+    <div class="trust-row">
+      <span class="trust-pill" data-i18n="trust_free">مجاني بالكامل</span>
+      <span class="trust-pill" data-i18n="trust_noacc">بدون تسجيل</span>
+      <span class="trust-pill" data-i18n="trust_4k">جودة حتى 4K</span>
+      <span class="trust-pill" data-i18n="trust_devices">جوال وكمبيوتر</span>
+    </div>
+  </section>
+
+  <div class="ad-slot" id="adSlotTop" aria-label="إعلان"></div>
+
+  <!-- المواقع المدعومة -->
+  <section class="block" id="sites">
+    <h2 class="sec"><span data-i18n="sites_h">مواقع مدعومة من كل أنحاء العالم</span></h2>
+    <p class="secsub" data-i18n="sites_p">يعمل المحمّل مع أكثر من 1000 موقع، منها على سبيل المثال:</p>
+    <div class="sites-panel">
+      <div class="sites-chips" dir="ltr">
+        <span class="site-chip">YouTube</span><span class="site-chip">TikTok</span><span class="site-chip">Instagram</span><span class="site-chip">Facebook</span><span class="site-chip">X / Twitter</span><span class="site-chip">Vimeo</span><span class="site-chip">SoundCloud</span><span class="site-chip">Twitch</span><span class="site-chip">Dailymotion</span><span class="site-chip">Reddit</span><span class="site-chip">Bilibili</span><span class="site-chip">Rumble</span><span class="site-chip more">+1000 more</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- المميزات -->
+  <section class="block" id="features">
+    <h2 class="sec"><span data-i18n="feat_h">لماذا</span> <span class="grad" data-i18n="feat_h_grad">محمّل الوسائط الشامل؟</span></h2>
+    <p class="secsub" data-i18n="feat_sub">محرك تحميل قوي مدعوم بمحرك yt-dlp المفتوح المصدر، في تجربة ويب خفيفة وسريعة على أي جهاز.</p>
+    <div class="grid4">
+      <div class="card">
+        <div class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg></div>
+        <h3 data-i18n="feat1_t">اقتطاع زمني دقيق</h3>
+        <p data-i18n="feat1_p">حدّد وقت البداية والنهاية وحمّل المقطع الذي تحتاجه فقط — بالصوت والصورة أو صوتاً فقط.</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/></svg></div>
+        <h3 data-i18n="feat2_t">جودات حتى 4K</h3>
+        <p data-i18n="feat2_p">اختر من 144p حتى 2160p، مع دمج تلقائي لمسارَي الصوت والصورة في ملف MP4 واحد.</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></svg></div>
+        <h3 data-i18n="feat3_t">صوت فقط بصيغ متعددة</h3>
+        <p data-i18n="feat3_p">M4A الأصلي، وMP3 بجودات 320 و192 و128، وOPUS وFLAC وWAV — اختر ما يناسب جهازك ومسمعك.</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3 data-i18n="feat4_t">سريع وآمن</h3>
+        <p data-i18n="feat4_p">تنزيل متوازٍ ووضع توربو عند التوفر، بلا حساب ولا كلمات مرور، والرابط يُعالج لحظة الطلب فقط.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- طريقة الاستخدام -->
+  <section class="block" id="how">
+    <h2 class="sec"><span data-i18n="how_h">ثلاث خطوات</span> <span class="grad" data-i18n="how_h_grad">فقط</span></h2>
+    <p class="secsub" data-i18n="how_p">لا تثبيت، لا إضافات — متصفحك يكفي.</p>
+    <div class="grid3">
+      <div class="card step-card">
+        <div class="num">1</div>
+        <h3 data-i18n="s1_t">الصق الرابط</h3>
+        <p data-i18n="s1_p">انسخ رابط الفيديو أو قائمة التشغيل من أي موقع مدعوم والصقه في الخانة بالأعلى، أو اضغط «لصق الرابط».</p>
+      </div>
+      <div class="card step-card">
+        <div class="num">2</div>
+        <h3 data-i18n="s2_t">اختر الجودة</h3>
+        <p data-i18n="s2_p">راجع الجودات المتاحة بعد الفحص، وحدّد الصيغة أو الصوت فقط وفترة الاقتطاع إن أردت.</p>
+      </div>
+      <div class="card step-card">
+        <div class="num">3</div>
+        <h3 data-i18n="s3_t">حمّل واستمتع</h3>
+        <p data-i18n="s3_p">اضغط «بدء التحميل الآن» وسيُجهَّز الملف ثم يحفظه المتصفح مباشرة على جهازك.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- الأسئلة الشائعة -->
+  <section class="block" id="faq">
+    <h2 class="sec"><span data-i18n="faq_h">الأسئلة</span> <span class="grad" data-i18n="faq_h_grad">الشائعة</span></h2>
+    <div class="faq">
+      <details>
+        <summary data-i18n="q1">هل الخدمة مجانية فعلاً؟</summary>
+        <p data-i18n="a1">نعم، التحليل والتحميل مجانيان بالكامل وبدون إنشاء حساب. تُعرض إعلانات خفيفة لدعم استمرار الخدمة.</p>
+      </details>
+      <details>
+        <summary data-i18n="q2">هل يمكن تحميل قوائم التشغيل؟</summary>
+        <p data-i18n="a2">نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 20 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.</p>
+      </details>
+      <details>
+        <summary data-i18n="q3">كيف يعمل الاقتطاع الزمني؟</summary>
+        <p data-i18n="a3">فعّل خيار «اقتطاع فترة زمنية محددة» وحدّد وقت البداية والنهاية بصيغة ساعة:دقيقة:ثانية. سيتم تحميل المقطع فقط — وإذا كانت الجودة المختارة بلا صوت في المصدر سيُدمج أفضل مسار صوت متاح تلقائياً.</p>
+      </details>
+      <details>
+        <summary data-i18n="q4">هل يعمل الموقع على الجوال؟</summary>
+        <p data-i18n="a4">نعم، بصفحة مصممة خصيصاً للجوال: أزرار لمس كبيرة وشريط تحميل ثابت أسفل الشاشة، بينما يعرض الكمبيوتر الشكل الكامل الأوسع بأقسامه.</p>
+      </details>
+      <details>
+        <summary data-i18n="q5">هل هذا قانوني؟</summary>
+        <p data-i18n="a5">حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه (ملفاتك الخاصة، الأعمال المرخصة، والمحتوى الخالي من الحقوق)، واحترم شروط استخدام المواقع وقوانين حقوق النشر في بلدك.</p>
+      </details>
+    </div>
+  </section>
+
+  <div class="cta-band">
+    <h2 data-i18n="cta_h">جاهز تحمّل أول فيديو؟</h2>
+    <p data-i18n="cta_p">جرّب الآن مجاناً — الصق الرابط، اختر الجودة أو مقطع الاقتطاع، وسيبدأ التحميل في متصفحك بعد تجهيز الملف.</p>
+    <a class="btn-white" href="#tool">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg>
+      <span data-i18n="cta_btn">ابدأ التحميل الآن</span>
+    </a>
+  </div>
+</div>
+
+<footer class="site">
+  <div class="container">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="#">
+          <span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg></span>
+          <span><b data-i18n="title">محمل الوسائط الشامل</b><small>UNIVERSAL DOWNLOADER</small></span>
+        </a>
+        <p class="about" data-i18n="foot_about">أداة ويب مجانية لتحميل الفيديوهات والصوتيات وقوائم التشغيل من أكثر من 1000 موقع، بجودات حتى 4K واقتطاع زمني، مباشرة من متصفحك وعلى أي جهاز.</p>
+      </div>
+      <div>
+        <h4 data-i18n="foot_sections">أقسام الموقع</h4>
+        <ul>
+          <li><a href="#tool" data-i18n="nav_cta">حمّل الآن</a></li>
+          <li><a href="#features" data-i18n="nav_features">المميزات</a></li>
+          <li><a href="#how" data-i18n="nav_how">طريقة الاستخدام</a></li>
+          <li><a href="#faq" data-i18n="nav_faq">الأسئلة الشائعة</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="foot_useful">روابط مفيدة</h4>
+        <ul>
+          <li><a href="#features" data-i18n="feat2_t">جودات حتى 4K</a></li>
+          <li><a href="#features" data-i18n="feat3_t">صوت فقط بصيغ متعددة</a></li>
+          <li><a href="#sites" data-i18n="nav_sites">المواقع المدعومة</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span data-i18n="foot_legal">حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه، واحترم حقوق النشر وشروط المواقع.</span><br>
+      <span class="ver" id="verLine"></span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // إعلانات HilltopAds — مناطق حقيقية منشأة في لوحة Hilltop (تحقق عبر دومين النفق المؤقت، والمناطق تعمل بمفاتيحها على أي دومين منشور):
+  // Popunder 7714217 + Banner 300x250‏ 7714225 + Banner 300x100‏ 7714249 + In-Page Push‏ 7714269 (بديل Social Bar في Hilltop)
+  var HILLTOP_POPUNDER_SRC = "https://smugtone.com/c.D/9O6jbD2g5OlVSPWXQr9lNbzhcYxNN_DKIZxyNHyA0T3RNXzoEF0SM/jqIjxk";
+  var HILLTOP_INPAGEPUSH_SRC = "https://agonizingenthusiasm.com/bFX.VEs/dnGWle0dYxWncD/weimA9pu/Z/UWlpk/PrT/cO3YMGT_Q/yLNkjBkEtpN/zuctx/N/DlI/3-Mwwd";
+  var HILLTOP_BANNER_DESKTOP = { key: "", width: 300, height: 250, src: "https://agonizingenthusiasm.com/b/XGVqsAd.GqlR0CYrW/cY/qe_mX9RunZ/Ublzk/PaTbc/3/MgTaQayFM/jhUrtkNhzUc/xTNjDKIxyLOwQj" };
+  var HILLTOP_BANNER_MOBILE = { key: "", width: 300, height: 100, src: "https://agonizingenthusiasm.com/bLXXVts.dqGmls0EYYW-cs/Uetm/9muKZfUIlckfPATncT3kMZToQIyMNRDykqtVNkzXcNxQNADgIZ1nMnwZ" };
+  function loadAdScript(url, toBody) {
+    if (!url) return;
+    var s = document.createElement("script");
+    s.async = true;
+    s.setAttribute("data-cfasync", "false");
+    s.src = url;
+    (toBody ? document.body : document.head).appendChild(s);
+  }
+  function loadBanner(cfg, slotId) {
+    var slot = document.getElementById(slotId);
+    if (!slot || !cfg || !cfg.src) return;
+    slot.innerHTML = "";
+    slot.classList.add("has-ad");
+    if (cfg.key) {
+      var opts = document.createElement("script");
+      opts.textContent = "atOptions={key:'" + cfg.key + "',format:'iframe',height:" + cfg.height + ",width:" + cfg.width + ",params:{}};";
+      slot.appendChild(opts);
+    }
+    var inv = document.createElement("script");
+    inv.async = true;
+    inv.setAttribute("data-cfasync", "false");
+    inv.src = cfg.src;
+    slot.appendChild(inv);
+  }
+  loadAdScript(HILLTOP_POPUNDER_SRC, false);
+  loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
+  if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
+  else loadBanner(HILLTOP_BANNER_MOBILE, "adSlotTop");
+
+  var STR = {
+    ar: {
+      title: "محمل الوسائط الشامل",
+      nav_features: "المميزات",
+      nav_sites: "المواقع المدعومة",
+      nav_how: "طريقة الاستخدام",
+      nav_faq: "الأسئلة الشائعة",
+      nav_cta: "حمّل الآن",
+      hero_badge: "مجاني بالكامل — بدون إنشاء حساب",
+      hero_h: "حمّل أي فيديو من أي موقع",
+      hero_grad: "في ثوانٍ",
+      hero_sub: "الصق الرابط في الأسفل، اختر الجودة أو الصوت أو مقطع الاقتطاع، واحفظ الملف مباشرة على جهازك — مجاناً وبدون تسجيل.",
+      step1: "الصق الرابط", step2: "اختر الجودة", step3: "حمّل الملف",
+      trust_free: "مجاني بالكامل", trust_noacc: "بدون تسجيل", trust_4k: "جودة حتى 4K", trust_devices: "جوال وكمبيوتر",
+      sites_h: "مواقع مدعومة من كل أنحاء العالم",
+      sites_p: "يعمل المحمّل مع أكثر من 1000 موقع، منها على سبيل المثال:",
+      feat_h: "لماذا", feat_h_grad: "محمّل الوسائط الشامل؟",
+      feat_sub: "محرك تحميل قوي مدعوم بمحرك yt-dlp المفتوح المصدر، في تجربة ويب خفيفة وسريعة على أي جهاز.",
+      feat1_t: "اقتطاع زمني دقيق",
+      feat1_p: "حدّد وقت البداية والنهاية وحمّل المقطع الذي تحتاجه فقط — بالصوت والصورة أو صوتاً فقط.",
+      feat2_t: "جودات حتى 4K",
+      feat2_p: "اختر من 144p حتى 2160p، مع دمج تلقائي لمسارَي الصوت والصورة في ملف MP4 واحد.",
+      feat3_t: "صوت فقط بصيغ متعددة",
+      feat3_p: "M4A الأصلي، وMP3 بجودات 320 و192 و128، وOPUS وFLAC وWAV — اختر ما يناسب جهازك ومسمعك.",
+      feat4_t: "سريع وآمن",
+      feat4_p: "تنزيل متوازٍ ووضع توربو عند التوفر، بلا حساب ولا كلمات مرور، والرابط يُعالج لحظة الطلب فقط.",
+      how_h: "ثلاث خطوات", how_h_grad: "فقط",
+      how_p: "لا تثبيت، لا إضافات — متصفحك يكفي.",
+      s1_t: "الصق الرابط",
+      s1_p: "انسخ رابط الفيديو أو قائمة التشغيل من أي موقع مدعوم والصقه في الخانة بالأعلى، أو اضغط «لصق الرابط».",
+      s2_t: "اختر الجودة",
+      s2_p: "راجع الجودات المتاحة بعد الفحص، وحدّد الصيغة أو الصوت فقط وفترة الاقتطاع إن أردت.",
+      s3_t: "حمّل واستمتع",
+      s3_p: "اضغط «بدء التحميل الآن» وسيُجهَّز الملف ثم يحفظه المتصفح مباشرة على جهازك.",
+      faq_h: "الأسئلة", faq_h_grad: "الشائعة",
+      q1: "هل الخدمة مجانية فعلاً؟",
+      a1: "نعم، التحليل والتحميل مجانيان بالكامل وبدون إنشاء حساب. تُعرض إعلانات خفيفة لدعم استمرار الخدمة.",
+      q2: "هل يمكن تحميل قوائم التشغيل؟",
+      a2: "نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 20 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.",
+      q3: "كيف يعمل الاقتطاع الزمني؟",
+      a3: "فعّل خيار «اقتطاع فترة زمنية محددة» وحدّد وقت البداية والنهاية بصيغة ساعة:دقيقة:ثانية. سيتم تحميل المقطع فقط — وإذا كانت الجودة المختارة بلا صوت في المصدر سيُدمج أفضل مسار صوت متاح تلقائياً.",
+      q4: "هل يعمل الموقع على الجوال؟",
+      a4: "نعم، بصفحة مصممة خصيصاً للجوال: أزرار لمس كبيرة وشريط تحميل ثابت أسفل الشاشة، بينما يعرض الكمبيوتر الشكل الكامل الأوسع بأقسامه.",
+      q5: "هل هذا قانوني؟",
+      a5: "حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه (ملفاتك الخاصة، الأعمال المرخصة، والمحتوى الخالي من الحقوق)، واحترم شروط استخدام المواقع وقوانين حقوق النشر في بلدك.",
+      cta_h: "جاهز تحمّل أول فيديو؟",
+      cta_p: "جرّب الآن مجاناً — الصق الرابط، اختر الجودة أو مقطع الاقتطاع، وسيبدأ التحميل في متصفحك بعد تجهيز الملف.",
+      cta_btn: "ابدأ التحميل الآن",
+      foot_about: "أداة ويب مجانية لتحميل الفيديوهات والصوتيات وقوائم التشغيل من أكثر من 1000 موقع، بجودات حتى 4K واقتطاع زمني، مباشرة من متصفحك وعلى أي جهاز.",
+      foot_sections: "أقسام الموقع",
+      foot_useful: "روابط مفيدة",
+      url_lbl: "رابط الفيديو أو قائمة التشغيل (أو عدة روابط):",
+      paste: "لصق الرابط",
+      quality_lbl: "الجودة / الصيغة:",
+      audio_only: "صوت فقط",
+      clip_chk: "اقتطاع فترة زمنية محددة:",
+      from: "من:", to: "إلى:",
+      turbo: "وضع التوربو السريع (Aria2c)",
+      turbo_na: "وضع التوربو (غير متوفر)",
+      pl_lower: "أقرب دقة أقل",
+      pl_higher: "أقرب دقة أعلى",
+      check: "فحص الرابط",
+      download: "بدء التحميل الآن",
+      cancel: "إلغاء التحميل",
+      cancelling: "تم الإلغاء وجاري تنظيف الملفات المؤقتة...",
+      cancelled: "تم إلغاء عملية التنزيل بنجاح",
+      ready: "البرنامج جاهز للعمل",
+      fetching: "جاري تحليل الرابط وتجهيز الصيغ المتاحة...",
+      err_empty: "يرجى لصق رابط الفيديو أولاً!",
+      err_invalid: "الرابط غير صالح (يجب أن يبدأ بـ http:// أو https://)!",
+      err_order: "وقت النهاية يجب أن يكون أكبر من وقت البداية!",
+      err_duration: "مدة الفيديو الفعلية ({dur}) فقط! وقت الاقتطاع المطلوب ({req}) يتجاوز مدة الفيديو.",
+      downloading: "جاري التحميل...",
+      dl_start: "[تحميل] بدء عملية التنزيل المباشر...",
+      finished: "اكتمل التنزيل وحفظت الملفات بنجاح",
+      failed: "فشل التنزيل",
+      backend_down: "تعذر الاتصال بالسيرفر (خدمة التحميل غير متصلة بهذه الصفحة). جرّب فتح الموقع من رابط السيرفر المباشر.",
+      verified: "تم التحقق من الرابط بنجاح",
+      detected_multi: "تم التعرف على {n} روابط جاهزة للتحميل",
+      playlist_verified: "تم التحقق من القائمة بنجاح ({n} عنصر)",
+      pl_cap_note: "ملاحظة: نسخة الويب تحمّل أول 20 عنصراً من القائمة كملف ZIP واحد.",
+      checking_multi: "جاري فحص {n} روابط...",
+      batch_check_title: "[فحص متعدد] تم التعرف على {n} روابط:",
+      check_done: "اكتمل الفحص: {ok} صالح، {bad} غير مدعوم/تعذر",
+      check_item_err: "تعذر استخراج فيديو",
+      log_title: "العنوان: {x}",
+      log_duration: "المدة الكاملة: {x}",
+      log_maxres: "أعلى دقة متوفرة: {x}p",
+      log_playlist: "[قائمة تشغيل] {x}",
+      log_pl_count: "عدد العناصر بالقائمة: {x}",
+      untitled: "بدون عنوان",
+      clip_hint: "المدة الكاملة: {dur}",
+      hint_browser: "يُحفظ الملف في مجلد تنزيلات متصفحك",
+      dl_progress: "جاري التحميل: {pct}% | السرعة: {speed} | المتبقي: {eta}",
+      dl_progress_batch: "عنصر [{i}/{n}]: {pct}% | السرعة: {speed} | المتبقي: {eta}",
+      foot_legal: "حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه، واحترم حقوق النشر وشروط المواقع.",
+      lang_btn: "English"
+    },
+    en: {
+      title: "Universal Media Downloader",
+      nav_features: "Features",
+      nav_sites: "Supported Sites",
+      nav_how: "How It Works",
+      nav_faq: "FAQ",
+      nav_cta: "Download Now",
+      hero_badge: "Free forever — no sign-up needed",
+      hero_h: "Download any video from any site",
+      hero_grad: "in seconds",
+      hero_sub: "Paste the link below, pick a quality, audio-only or a clip range, and save the file straight to your device — free, no sign-up.",
+      step1: "Paste the link", step2: "Pick quality", step3: "Download the file",
+      trust_free: "100% free", trust_noacc: "No sign-up", trust_4k: "Up to 4K quality", trust_devices: "Mobile & desktop",
+      sites_h: "Supported sites worldwide",
+      sites_p: "The downloader works with more than 1000 sites, including:",
+      feat_h: "Why", feat_h_grad: "Universal Media Downloader?",
+      feat_sub: "A powerful engine powered by the open-source yt-dlp, in a light, fast web experience on any device.",
+      feat1_t: "Precise time clipping",
+      feat1_p: "Set start and end times and download only the segment you need — with audio, or audio-only.",
+      feat2_t: "Qualities up to 4K",
+      feat2_p: "Choose from 144p to 2160p, with automatic merging of video and audio streams into one MP4 file.",
+      feat3_t: "Audio-only, many formats",
+      feat3_p: "Original M4A, MP3 at 320/192/128 kbps, OPUS, FLAC and WAV — pick what fits your device and ears.",
+      feat4_t: "Fast and safe",
+      feat4_p: "Parallel downloads and Turbo mode when available, no account or passwords, and links are processed on demand only.",
+      how_h: "Just", how_h_grad: "three steps",
+      how_p: "No installation, no extensions — your browser is enough.",
+      s1_t: "Paste the link",
+      s1_p: "Copy a video or playlist URL from any supported site and paste it above, or tap \"Paste URL\".",
+      s2_t: "Pick the quality",
+      s2_p: "Review the available qualities after checking, then choose format, audio-only, and a clip range if you want.",
+      s3_t: "Download & enjoy",
+      s3_p: "Press \"Start Download Now\" and the file will be prepared and saved straight to your device.",
+      faq_h: "Frequently asked", faq_h_grad: "questions",
+      q1: "Is it really free?",
+      a1: "Yes — checking and downloading are completely free with no account. Light ads keep the service running.",
+      q2: "Can I download playlists?",
+      a2: "Yes — paste a playlist URL and its items (first 20 in the web version) are delivered as one ZIP bundle. You can also paste several different video URLs at once.",
+      q3: "How does time clipping work?",
+      a3: "Enable \"Time Clip Range\" and set start/end in hour:minute:second format. Only that segment is downloaded — and if the chosen quality has no audio track, the best available audio is merged in automatically.",
+      q4: "Does it work on mobile?",
+      a4: "Yes, with a page designed specifically for mobile: large touch controls and a fixed bottom download bar, while desktop shows the full wider layout with its sections.",
+      q5: "Is this legal?",
+      a5: "Only download content you own or have the right to save (your own files, licensed works, rights-free content), and respect sites' terms and your country's copyright law.",
+      cta_h: "Ready to download your first video?",
+      cta_p: "Try it free now — paste a link, pick a quality or clip range, and the download starts in your browser once prepared.",
+      cta_btn: "Start Downloading Now",
+      foot_about: "A free web tool to download videos, audio and playlists from over 1000 sites, with qualities up to 4K and time clipping — right from your browser, on any device.",
+      foot_sections: "Site sections",
+      foot_useful: "Useful links",
+      url_lbl: "Video, Playlist, or Multiple URLs:",
+      paste: "Paste URL",
+      quality_lbl: "Quality / Format:",
+      audio_only: "Audio Only",
+      clip_chk: "Time Clip Range:",
+      from: "From:", to: "To:",
+      turbo: "Turbo Mode (Aria2c)",
+      turbo_na: "Turbo Mode (Unavailable)",
+      pl_lower: "Nearest Lower",
+      pl_higher: "Nearest Higher",
+      check: "Check Link",
+      download: "Start Download Now",
+      cancel: "Cancel Download",
+      cancelling: "Cancelled. Cleaning temporary files...",
+      cancelled: "Download cancelled successfully",
+      ready: "Program Ready",
+      fetching: "Analyzing link & preparing available formats...",
+      err_empty: "Please paste a video URL first!",
+      err_invalid: "Invalid URL (must start with http:// or https://)!",
+      err_order: "End time must be greater than Start time!",
+      err_duration: "Video duration is only ({dur})! Requested clip ({req}) exceeds it.",
+      downloading: "Downloading...",
+      dl_start: "[Download] Starting download process...",
+      finished: "Download Finished Successfully",
+      failed: "Download failed.",
+      backend_down: "Could not reach the server (the download service is not connected to this page). Open the site from its direct server link instead.",
+      verified: "Link verified successfully",
+      detected_multi: "Detected {n} URLs ready to download",
+      playlist_verified: "Playlist verified ({n} entries)",
+      pl_cap_note: "Note: the web version downloads the first 20 playlist items as one ZIP file.",
+      checking_multi: "Checking {n} URLs...",
+      batch_check_title: "[Batch Check] Detected {n} URLs:",
+      check_done: "Check complete: {ok} valid, {bad} unsupported",
+      check_item_err: "No extractable video",
+      log_title: "Title: {x}",
+      log_duration: "Duration: {x}",
+      log_maxres: "Max resolution: {x}p",
+      log_playlist: "[Playlist] {x}",
+      log_pl_count: "Total entries: {x}",
+      untitled: "Untitled",
+      clip_hint: "Full duration: {dur}",
+      hint_browser: "The file is saved to your browser downloads folder",
+      dl_progress: "Downloading: {pct}% | Speed: {speed} | ETA: {eta}",
+      dl_progress_batch: "Item [{i}/{n}]: {pct}% | Speed: {speed} | ETA: {eta}",
+      foot_legal: "Only download content you own or have the right to save, and respect copyright and site terms.",
+      lang_btn: "عربي"
+    }
+  };
+
+  var VIDEO_STANDARDS = [
+    { h: 2160, ar: "2160p - 4K فائقة", en: "2160p - 4K Ultra HD" },
+    { h: 1440, ar: "1440p - 2K عالية", en: "1440p - 2K Quad HD" },
+    { h: 1080, ar: "1080p - Full HD", en: "1080p - Full HD" },
+    { h: 720, ar: "720p - HD قياسي", en: "720p - Standard HD" },
+    { h: 480, ar: "480p - جودة متوسطة", en: "480p - Medium Quality" },
+    { h: 360, ar: "360p - جودة منخفضة", en: "360p - Low Quality" },
+    { h: 240, ar: "240p - دقة ضعيفة", en: "240p - Very Low" },
+    { h: 144, ar: "144p - دقة اقتصادية", en: "144p - Minimal Data Saver" }
+  ];
+  var AUDIO_FORMATS = [
+    { key: "m4a", ar: "M4A الأصلي (أسرع تحميل وأعلى نقاء بدون تحويل)", en: "Original M4A (Fastest, Pure Quality No Conversion)" },
+    { key: "mp3-320", ar: "MP3 - 320 kbps (جودة فائقة جداً)", en: "MP3 - 320 kbps (High Fidelity)" },
+    { key: "mp3-192", ar: "MP3 - 192 kbps (جودة قياسية متوازنة)", en: "MP3 - 192 kbps (Standard Balanced)" },
+    { key: "mp3-128", ar: "MP3 - 128 kbps (جودة اقتصادية للمحاضرات)", en: "MP3 - 128 kbps (Economy / Lectures)" },
+    { key: "opus", ar: "OPUS الأصلي (بث يوتيوب الخام)", en: "Original OPUS (YouTube Native Stream)" },
+    { key: "flac", ar: "FLAC (صوت عالي الدقة بدون أي فقدان Lossless)", en: "FLAC (Studio Quality Lossless)" },
+    { key: "wav", ar: "WAV (صوت استوديو خام غير مضغوط)", en: "WAV (Uncompressed Raw Audio)" }
+  ];
+
+  var PREF_KEY = "udl-web-prefs-v1";
+  function loadPrefs() {
+    var d = { lang: "ar", audio_only: false, video_quality: 1080, audio_format: "mp3-128", turbo: null, fallback: "lower" };
+    try {
+      var raw = localStorage.getItem(PREF_KEY);
+      if (raw) Object.assign(d, JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+    return d;
+  }
+  var prefs = loadPrefs();
+  function savePrefs() {
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
+  }
+
+  var state = {
+    lang: prefs.lang === "en" ? "en" : "ar",
+    urls: [], isMulti: false, isPlaylist: false,
+    info: null, maxHeight: null, lastCheckedUrl: "",
+    downloading: false, jobId: null, pollTimer: null, logSeen: 0,
+    ariaAvailable: false
+  };
+
+  var urlTa = document.getElementById("url");
+  var pasteBtn = document.getElementById("pasteBtn");
+  var qualitySel = document.getElementById("qualitySel");
+  var audioOnlyChk = document.getElementById("audioOnly");
+  var clipChk = document.getElementById("clipChk");
+  var clipBox = document.getElementById("clipBox");
+  var clipStart = document.getElementById("clipStart");
+  var clipEnd = document.getElementById("clipEnd");
+  var clipHint = document.getElementById("clipHint");
+  var engineRow = document.getElementById("engineRow");
+  var turboChk = document.getElementById("turboChk");
+  var turboLbl = document.getElementById("turboLbl");
+  var fallbackBox = document.getElementById("fallbackBox");
+  var downloadBtn = document.getElementById("downloadBtn");
+  var checkBtn = document.getElementById("checkBtn");
+  var progressWrap = document.getElementById("progressWrap");
+  var progressFill = document.getElementById("progressFill");
+  var statusLine = document.getElementById("statusLine");
+  var logBox = document.getElementById("logBox");
+  var langBtn = document.getElementById("langBtn");
+
+  function t(key, params) {
+    var s = (STR[state.lang] && STR[state.lang][key]) || STR.ar[key] || key;
+    if (params) Object.keys(params).forEach(function (k) { s = s.replace("{" + k + "}", params[k]); });
+    return s;
+  }
+  function setStatus(msg, kind) {
+    statusLine.textContent = msg;
+    statusLine.className = "status" + (kind ? " " + kind : "");
+  }
+  function logLine(msg, cls) {
+    var d = document.createElement("div");
+    d.className = "ll" + (cls ? " " + cls : "");
+    d.textContent = msg;
+    logBox.appendChild(d);
+    while (logBox.children.length > 300) logBox.removeChild(logBox.firstChild);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  function clearLog() { logBox.innerHTML = ""; }
+
+  function fmtHMS(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var h = String(Math.floor(sec / 3600)).padStart(2, "0");
+    var m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+    var s = String(sec % 60).padStart(2, "0");
+    return h + ":" + m + ":" + s;
+  }
+  function parseTime(str) {
+    if (str == null) return null;
+    var s = String(str).trim();
+    if (!s) return null;
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    var parts = s.split(":");
+    if (parts.length < 2 || parts.length > 3) return null;
+    for (var i = 0; i < parts.length; i++) if (!/^\d+$/.test(parts[i].trim())) return null;
+    var nums = parts.map(function (p) { return parseInt(p, 10); });
+    if (nums.length === 2) {
+      if (nums[1] > 59) return null;
+      return nums[0] * 60 + nums[1];
+    }
+    if (nums[1] > 59 || nums[2] > 59) return null;
+    return nums[0] * 3600 + nums[1] * 60 + nums[2];
+  }
+
+  function extractUrls(text) {
+    if (!text) return [];
+    var cleaned = text.replace(/‎/g, "").replace(/‏/g, "").replace(/\ufeff/g, "");
+    var raw = cleaned.match(/https?:\/\/[^\s<>"']+/gi) || [];
+    var seen = {}, out = [];
+    raw.forEach(function (u) {
+      u = u.replace(/[.,;:]+$/, "");
+      if (u && !seen[u]) { seen[u] = true; out.push(u); }
+    });
+    return out;
+  }
+
+  function detectPlaylist(url) {
+    if (!url) return false;
+    var low = url.toLowerCase();
+    if (low.indexOf("list=") !== -1) {
+      if (low.indexOf("v=") !== -1 && low.indexOf("list=rd") !== -1) return false;
+      if (low.indexOf("/playlist") !== -1 || low.indexOf("v=") === -1) return true;
+    }
+    if (/\/(?:playlist|playlists|sets)(?:\/|\?|$)/.test(low)) return true;
+    if (matchesChannelPattern(low)) return true;
+    return false;
+  }
+  function matchesChannelPattern(low) {
+    return /\/@[^/?#]+(?:\/videos|\/playlists|\/shorts|\/streams)?\/?$/.test(low);
+  }
+
+  function updateTurboLabel() {
+    turboLbl.textContent = state.ariaAvailable ? t("turbo") : t("turbo_na");
+    turboChk.disabled = !state.ariaAvailable || state.downloading;
+  }
+
+  function buildQualityOptions() {
+    qualitySel.innerHTML = "";
+    if (audioOnlyChk.checked) {
+      AUDIO_FORMATS.forEach(function (f) {
+        var o = document.createElement("option");
+        o.value = f.key; o.textContent = f[state.lang];
+        qualitySel.appendChild(o);
+      });
+      qualitySel.value = AUDIO_FORMATS.some(function (f) { return f.key === prefs.audio_format; })
+        ? prefs.audio_format : "mp3-128";
+    } else {
+      var clip = clipChk.checked;
+      var limit = state.maxHeight ? state.maxHeight + 15 : Infinity;
+      var list = VIDEO_STANDARDS.filter(function (q) {
+        return q.h <= limit && !(clip && q.h === 144);
+      });
+      if (!list.length) list = VIDEO_STANDARDS.filter(function (q) { return q.h === (clip ? 240 : 144); });
+      list.forEach(function (q) {
+        var o = document.createElement("option");
+        o.value = String(q.h); o.textContent = q[state.lang];
+        qualitySel.appendChild(o);
+      });
+      var pref = Number(prefs.video_quality || 1080);
+      if (clip && pref === 144) pref = 240;
+      var has = list.some(function (q) { return q.h === pref; });
+      qualitySel.value = String(has ? pref : list[0].h);
+    }
+  }
+
+  function updateBatchUi() {
+    var batch = state.isMulti || state.isPlaylist;
+    engineRow.classList.toggle("hidden", audioOnlyChk.checked);
+    fallbackBox.classList.toggle("hidden", !(batch && !audioOnlyChk.checked));
+  }
+
+  function updateClipHint() {
+    if (clipChk.checked && state.info && state.info.duration) {
+      clipHint.textContent = t("clip_hint", { dur: fmtHMS(state.info.duration) });
+    } else {
+      clipHint.textContent = "";
+    }
+  }
+
+  function updateDownloadBtnLabel() {
+    downloadBtn.textContent = state.downloading ? t("cancel") : t("download");
+    downloadBtn.classList.toggle("danger", state.downloading);
+  }
+
+  function applyLang(lang) {
+    state.lang = lang === "en" ? "en" : "ar";
+    prefs.lang = state.lang;
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = "rtl"; // التنسيق ثابت لا ينقلب مع اللغة — تتغير النصوص فقط
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      el.textContent = t(el.dataset.i18n);
+    });
+    langBtn.textContent = t("lang_btn");
+    updateTurboLabel();
+    buildQualityOptions();
+    updateClipHint();
+    updateDownloadBtnLabel();
+    if (!state.downloading) setStatus(t("ready"), "");
+    savePrefs();
+  }
+
+  langBtn.onclick = function () { applyLang(state.lang === "ar" ? "en" : "ar"); };
+
+  function growTextarea() {
+    var lines = urlTa.value ? urlTa.value.split("\n").length : 1;
+    urlTa.rows = Math.min(4, Math.max(1, lines));
+  }
+
+  var debounceTimer = null;
+  function scheduleUrlChange() {
+    growTextarea();
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(onUrlChange, 300);
+  }
+
+  function onUrlChange() {
+    var urls = extractUrls(urlTa.value);
+    state.urls = urls;
+    state.isMulti = urls.length > 1;
+    state.isPlaylist = urls.length === 1 ? detectPlaylist(urls[0]) : false;
+    updateBatchUi();
+    if (state.downloading) return;
+    if (state.isMulti) {
+      if (state.lastCheckedUrl !== "") {
+        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null;
+        buildQualityOptions(); updateClipHint();
+      }
+      setStatus(t("detected_multi", { n: urls.length }), "accent");
+      return;
+    }
+    if (!urls.length) {
+      if (state.lastCheckedUrl !== "") {
+        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null;
+        state.isPlaylist = false; buildQualityOptions(); updateBatchUi(); updateClipHint();
+      }
+      setStatus(t("ready"), "");
+      return;
+    }
+    if (urls[0] !== state.lastCheckedUrl) {
+      state.info = null;
+      state.maxHeight = null;
+      updateClipHint();
+      setStatus(t("fetching"), "accent");
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(function () { autoCheck(urls[0], false); }, 500);
+    }
+  }
+
+  // قاعدة الـAPI: فارغة عند خدمة الواجهة من السيرفر نفسه؛ نسخة Pages الثابتة تُعبأ بعنوان السيرفر العام.
+  var API_BASE = "";
+  function parseJson(res) {
+    return res.text().then(function (text) {
+      var data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+      if (!res.ok) {
+        var msg = (data && data.error) || (data && typeof data.detail === "string" ? data.detail : null) || ("HTTP " + res.status);
+        throw new Error(msg);
+      }
+      if (!data) throw new Error(t("backend_down"));
+      return data;
+    });
+  }
+  function apiFetch(path, opts) {
+    return fetch(API_BASE + path, opts).catch(function () { throw new Error(t("backend_down")); });
+  }
+
+  function fetchInfo(url) {
+    return apiFetch("/api/info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: url })
+    }).then(parseJson);
+  }
+
+  function autoCheck(url, manual) {
+    if (state.downloading) return Promise.resolve();
+    setStatus(t("fetching"), "accent");
+    return fetchInfo(url).then(function (data) {
+      state.lastCheckedUrl = url;
+      state.info = data;
+      if (data.type === "playlist") {
+        state.isPlaylist = true;
+        state.maxHeight = null;
+        buildQualityOptions(); updateBatchUi(); updateClipHint();
+        if (manual) {
+          clearLog();
+          logLine(t("log_playlist", { x: String(data.title || t("untitled")).slice(0, 75) }));
+          logLine(t("log_pl_count", { x: data.playlist_count }));
+          if (data.playlist_count > 20) logLine(t("pl_cap_note"), "accent");
+        }
+        setStatus(t("playlist_verified", { n: data.playlist_count }), "ok");
+      } else {
+        state.isPlaylist = detectPlaylist(url);
+        state.maxHeight = data.max_height || null;
+        buildQualityOptions(); updateBatchUi();
+        if (data.duration) {
+          clipEnd.value = fmtHMS(data.duration);
+        }
+        updateClipHint();
+        if (manual) {
+          clearLog();
+          logLine(t("log_title", { x: String(data.title || t("untitled")).slice(0, 75) }));
+          if (data.duration) logLine(t("log_duration", { x: fmtHMS(data.duration) }));
+          if (state.maxHeight) logLine(t("log_maxres", { x: state.maxHeight }));
+        }
+        setStatus(t("verified"), "ok");
+      }
+    }).catch(function (e) {
+      setStatus("خطأ: " + (e.message || t("failed")), "err");
+    });
+  }
+
+  checkBtn.onclick = function () {
+    if (state.downloading) return;
+    var raw = urlTa.value.trim();
+    if (!raw) { setStatus(t("err_empty"), "err"); urlTa.focus(); return; }
+    var urls = extractUrls(raw);
+    if (!urls.length) { setStatus(t("err_invalid"), "err"); return; }
+    if (urls.length > 1) {
+      clearLog();
+      setStatus(t("checking_multi", { n: urls.length }), "accent");
+      logLine(t("batch_check_title", { n: urls.length }), "accent");
+      var ok = 0, bad = 0, chain = Promise.resolve();
+      urls.forEach(function (u, i) {
+        chain = chain.then(function () {
+          return fetchInfo(u).then(function (data) {
+            ok++;
+            var dur = data.duration ? " (" + fmtHMS(data.duration) + ")" : "";
+            var title = data.type === "playlist"
+              ? t("log_playlist", { x: String(data.title || t("untitled")).slice(0, 60) })
+              : String(data.title || u.slice(0, 60)).slice(0, 60);
+            logLine("[" + (i + 1) + "/" + urls.length + "] ✓ " + title + dur, "ok");
+          }).catch(function () {
+            bad++;
+            logLine("[" + (i + 1) + "/" + urls.length + "] ✗ " + t("check_item_err") + ": " + u.slice(0, 55), "err");
+          });
+        });
+      });
+      chain.then(function () {
+        setStatus(t("check_done", { ok: ok, bad: bad }), ok > 0 ? "ok" : "err");
+      });
+      return;
+    }
+    autoCheck(urls[0], true);
+  };
+
+  pasteBtn.onclick = async function () {
+    try {
+      var txt = await navigator.clipboard.readText();
+      var urls = extractUrls(txt || "");
+      if (urls.length > 1) {
+        urlTa.value = urls.join("\n");
+        growTextarea(); onUrlChange();
+      } else if (urls.length === 1) {
+        urlTa.value = urls[0];
+        growTextarea(); onUrlChange();
+        autoCheck(urls[0], false);
+      } else if (txt && txt.trim()) {
+        urlTa.value = txt.trim();
+        growTextarea(); onUrlChange();
+      } else {
+        setStatus(t("err_empty"), "err");
+      }
+    } catch (e) {
+      urlTa.focus();
+      try { document.execCommand("paste"); } catch (e2) { /* ignore */ }
+      setTimeout(onUrlChange, 60);
+    }
+  };
+
+  qualitySel.addEventListener("change", function () {
+    if (audioOnlyChk.checked) prefs.audio_format = qualitySel.value;
+    else prefs.video_quality = parseInt(qualitySel.value, 10);
+    savePrefs();
+  });
+
+  audioOnlyChk.addEventListener("change", function () {
+    prefs.audio_only = audioOnlyChk.checked;
+    buildQualityOptions();
+    updateBatchUi();
+    savePrefs();
+  });
+
+  clipChk.addEventListener("change", function () {
+    clipBox.classList.toggle("hidden", !clipChk.checked);
+    buildQualityOptions();
+    updateClipHint();
+  });
+
+  [clipStart, clipEnd].forEach(function (inp) {
+    inp.addEventListener("blur", function () {
+      var v = parseTime(inp.value);
+      if (v !== null) inp.value = fmtHMS(v);
+    });
+  });
+
+  turboChk.addEventListener("change", function () {
+    prefs.turbo = turboChk.checked;
+    savePrefs();
+  });
+
+  document.querySelectorAll('input[name="fallback"]').forEach(function (r) {
+    r.addEventListener("change", function () {
+      prefs.fallback = r.value;
+      savePrefs();
+    });
+  });
+
+  function setDownloadingUI(on) {
+    state.downloading = on;
+    updateDownloadBtnLabel();
+    downloadBtn.classList.toggle("danger", on);
+    var dis = on;
+    urlTa.disabled = dis;
+    pasteBtn.disabled = dis;
+    qualitySel.disabled = dis;
+    audioOnlyChk.disabled = dis;
+    clipChk.disabled = dis;
+    clipStart.disabled = dis;
+    clipEnd.disabled = dis;
+    checkBtn.disabled = dis;
+    document.querySelectorAll('input[name="fallback"]').forEach(function (r) { r.disabled = dis; });
+    updateTurboLabel();
+    if (on) {
+      progressWrap.classList.remove("hidden");
+      progressFill.classList.add("indet");
+      progressFill.style.width = "";
+    } else {
+      progressWrap.classList.add("hidden");
+      progressFill.classList.remove("indet");
+      progressFill.style.width = "0";
+      if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+      state.jobId = null;
+    }
+  }
+
+  function validateClip() {
+    if (!clipChk.checked) return null;
+    var s = parseTime(clipStart.value), e = parseTime(clipEnd.value);
+    if (s === null || e === null || e <= s) {
+      setStatus(t("err_order"), "err");
+      return "invalid";
+    }
+    var dur = state.info && state.info.duration;
+    if (dur && (s >= dur || e > dur)) {
+      setStatus(t("err_duration", { dur: fmtHMS(dur), req: fmtHMS(e) }), "err");
+      return "invalid";
+    }
+    return { start: s, end: e };
+  }
+
+  function pollJob() {
+    if (!state.jobId) return;
+    apiFetch("/api/download/jobs/" + state.jobId).then(parseJson).then(function (st) {
+      var lines = st.log || [];
+      for (var i = state.logSeen; i < lines.length; i++) {
+        var cls = lines[i].indexOf("[خطأ]") === 0 ? "err"
+          : (lines[i].indexOf("[اكتمل]") === 0 ? "ok" : "");
+        logLine(lines[i], cls);
+      }
+      state.logSeen = lines.length;
+      var p = st.progress || {};
+      var pct = (p.percent === null || p.percent === undefined) ? null : Number(p.percent);
+      if (pct !== null && !isNaN(pct)) {
+        progressFill.classList.remove("indet");
+        progressFill.style.width = Math.min(100, Math.max(0, pct)) + "%";
+      }
+      var pctTxt = pct === null ? "…" : pct.toFixed(1);
+      if (st.is_batch || (p.total_items > 1)) {
+        setStatus(t("dl_progress_batch", {
+          i: p.item || 1, n: p.total_items || "?", pct: pctTxt,
+          speed: p.speed || "—", eta: p.eta || "—"
+        }), "");
+      } else {
+        setStatus(t("dl_progress", { pct: pctTxt, speed: p.speed || "—", eta: p.eta || "—" }), "");
+      }
+      if (st.state === "done") {
+        var a = document.createElement("a");
+        a.href = API_BASE + "/api/download/jobs/" + state.jobId + "/file";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setDownloadingUI(false);
+        setStatus(t("finished"), "ok");
+      } else if (st.state === "error") {
+        setDownloadingUI(false);
+        if (st.error) logLine("[خطأ] " + st.error, "err");
+        setStatus(t("failed"), "err");
+      } else if (st.state === "cancelled") {
+        setDownloadingUI(false);
+        setStatus(t("cancelled"), "");
+      }
+    }).catch(function () {
+      setDownloadingUI(false);
+      setStatus(t("failed"), "err");
+    });
+  }
+
+  downloadBtn.onclick = function () {
+    if (state.downloading) {
+      if (state.jobId) {
+        setStatus(t("cancelling"), "accent");
+        apiFetch("/api/download/jobs/" + state.jobId + "/cancel", { method: "POST" }).catch(function () { /* ignore */ });
+      }
+      return;
+    }
+    var raw = urlTa.value.trim();
+    if (!raw) { setStatus(t("err_empty"), "err"); urlTa.focus(); return; }
+    var urls = extractUrls(raw);
+    if (!urls.length) { setStatus(t("err_invalid"), "err"); return; }
+    var clip = validateClip();
+    if (clip === "invalid") return;
+
+    var isAudio = audioOnlyChk.checked;
+    var fallbackEl = document.querySelector('input[name="fallback"]:checked');
+    var payload = {
+      urls: urls,
+      mode: isAudio ? "audio" : "video",
+      quality: isAudio ? 1080 : parseInt(qualitySel.value, 10),
+      audio_format: qualitySel.value && AUDIO_FORMATS.some(function (f) { return f.key === qualitySel.value; })
+        ? qualitySel.value : prefs.audio_format,
+      turbo: turboChk.checked && state.ariaAvailable,
+      fallback: fallbackEl ? fallbackEl.value : "lower",
+      clip_start: clip ? clip.start : null,
+      clip_end: clip ? clip.end : null
+    };
+
+    clearLog();
+    logLine(t("dl_start"), "accent");
+    setDownloadingUI(true);
+    setStatus(t("downloading"), "");
+    state.logSeen = 0;
+
+    apiFetch("/api/download/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(parseJson).then(function (data) {
+      state.jobId = data.job_id;
+      state.pollTimer = setInterval(pollJob, 700);
+      pollJob();
+    }).catch(function (e) {
+      setDownloadingUI(false);
+      logLine("[خطأ] " + (e.message || ""), "err");
+      setStatus(t("failed"), "err");
+    });
+  };
+
+  urlTa.addEventListener("input", scheduleUrlChange);
+  urlTa.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      downloadBtn.click();
+    }
+  });
+
+  audioOnlyChk.checked = !!prefs.audio_only;
+  if (prefs.fallback === "higher") {
+    var hr = document.querySelector('input[name="fallback"][value="higher"]');
+    if (hr) hr.checked = true;
+  }
+  applyLang(state.lang);
+  updateBatchUi();
+  growTextarea();
+
+  apiFetch("/health").then(parseJson).then(function (h) {
+    state.ariaAvailable = !!h.aria2;
+    if (prefs.turbo === null || prefs.turbo === undefined) {
+      turboChk.checked = false; // التوربو اختياري لحالات خاصة، لا يُفعّل افتراضياً
+    } else {
+      turboChk.checked = !!prefs.turbo && state.ariaAvailable;
+    }
+    var ver = "yt-dlp " + (h.yt_dlp || "");
+    if (h.ffmpeg) ver += " • ffmpeg ✓";
+    document.getElementById("verLine").textContent = ver;
+    updateTurboLabel();
+  }).catch(function () {
+    state.ariaAvailable = false;
+    updateTurboLabel();
+  });
+</script>
+</body>
+</html>

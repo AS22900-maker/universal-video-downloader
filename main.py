@@ -1,0 +1,1136 @@
+"""Web video downloader: FastAPI + yt-dlp + ffmpeg.
+
+POST /api/info  -> title/duration/formats for a URL
+GET  /api/download?url=...&format=best|audio|<format_id> -> media file
+GET  /            -> static frontend (static/index.html)
+GET  /health
+"""
+
+import asyncio
+import itertools
+import importlib
+import ipaddress
+import mimetypes
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+import yt_dlp
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+from starlette.background import BackgroundTask
+
+try:
+    from yt_dlp.utils import DownloadCancelled, download_range_func
+except Exception:  # pragma: no cover
+    class DownloadCancelled(Exception):
+        pass
+
+    download_range_func = None
+
+BASE = Path(__file__).resolve().parent
+STATIC_DIR = BASE / "static" if (BASE / "static").is_dir() else BASE
+MAX_FILESIZE = 250 * 1024 * 1024
+MAX_DURATION = 4 * 3600
+RATE_LIMITS = {"info": (30, 60), "download": (10, 60)}  # (requests, window seconds) per IP
+_hits = {}
+
+app = FastAPI(title="Universal Video Downloader")
+
+# The static Cloudflare Pages mirror (different origin) calls this API
+# cross-origin; local origins are included for development.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://universal-video-downloader-9rs.pages.dev",
+        "http://127.0.0.1:8765",
+        "http://localhost:8765",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+
+# --- XHamster extractor fix (same patch as the desktop app) ---
+# yt-dlp 2026.12.06 predates upstream PR #18213 (merged 2026-12-09) which
+# handles XHamster's new token format. Applied only while the installed
+# extractor has no _TABLE (the old extractor); auto-disabled on newer ones.
+_XHAMSTER_PATCH_LOCK = threading.Lock()
+_XHAMSTER_TABLE = (
+    "mK5kEwoGMevnTQcqLdYz-jt394J6xy_10hSIPAROBW8lCUrZiHVDp2gNufsbX7aF"
+)
+_XHAMSTER_KEY = 1237489019
+_XHAMSTER_ORDER = [4, 5, 1, 0, 2, 3]
+_XH_M32 = 0xFFFFFFFF
+
+
+def _xh_imul(a, b):
+    return (a * b) & _XH_M32
+
+
+class _XHamsterByteGenerator:
+    def __init__(self, algo_id, seed):
+        self._algorithm = getattr(self, f"_algo{algo_id}")
+        self._s = ((int(seed) + 2**31) % 2**32) - 2**31
+
+    @staticmethod
+    def _rotate_l(x, n):
+        n %= 32
+        return ((x << n) | (x >> (32 - n))) & _XH_M32
+
+    def _algo0(self, s):
+        s = self._s = (s + 0x8164D35D) & _XH_M32
+        e = _xh_imul(s ^ (s >> 15), 0x37C82373)
+        e = _xh_imul(e ^ (e >> 13), 0x0A4955D1)
+        return e ^ (e >> 16)
+
+    def _algo1(self, s):
+        s = self._s = (_xh_imul(s, 0xC2569A5D) + 0x0299B133) & _XH_M32
+        return (s ^ (s >> 17)) >> (((s >> 28) + 8) % 32)
+
+    def _algo2(self, s):
+        s = self._s = (s + 0x697D0BB7) & _XH_M32
+        e = (s ^ (s << 7)) & _XH_M32
+        return _xh_imul(e ^ (e >> 11), 0xFB43A483) >> 19
+
+    def _algo3(self, s):
+        s = self._s = (s + 0xE5939839) & _XH_M32
+        e = ((self._rotate_l(s, 11) ^ s) + 0x2965C351) & _XH_M32
+        return _xh_imul(e ^ (e >> 12), 0x0228CE65) >> 21
+
+    def _algo4(self, s):
+        s = self._s = (_xh_imul(s, 0xAADAD1E9) + 0xEC5E86A1) & _XH_M32
+        return self._rotate_l(s ^ (s >> 13), 32 - (s >> 27))
+
+    def _algo5(self, s):
+        s = self._s = (s + 0xA645B893) & _XH_M32
+        e = _xh_imul(s, 0x6A077C9D)
+        e = _xh_imul(e ^ (e >> 16), 0xD6EA4269)
+        return ((e ^ (e >> 12)) + (s >> 7)) >> 8
+
+    def __next__(self):
+        return self._algorithm(self._s) & 0xFF
+
+
+def _xh_decipher_format_url(self, format_url, format_id):
+    def warn(msg):
+        try:
+            self.report_warning(msg)
+        except Exception:
+            pass
+
+    if not isinstance(format_url, str) or not format_url:
+        warn(f'Skipping format "{format_id}": Invalid token')
+        return None
+    if format_url.startswith(("http://", "https://")):
+        return format_url
+    if format_url.startswith("//"):
+        return "https:" + format_url
+
+    table = _XHAMSTER_TABLE
+    try:
+        parts = []
+        for i in range(0, len(format_url), 4):
+            group = format_url[i : i + 4]
+            value = 0
+            for ch in group.ljust(4, table[0]):
+                idx = table.find(ch)
+                if idx < 0:
+                    raise ValueError(f"char not in table: {ch!r}")
+                value = value * 64 + idx
+            parts.append(value.to_bytes(3, "big")[: len(group) - 1])
+        byte_data = b"".join(parts)
+    except Exception:
+        warn(f'Skipping format "{format_id}": Invalid token')
+        return None
+
+    if len(byte_data) <= 4:
+        warn(f'Skipping format "{format_id}": Invalid token')
+        return None
+
+    seed = int.from_bytes(byte_data[-4:], byteorder="little") ^ _XHAMSTER_KEY
+    algo_id = _XHAMSTER_ORDER[(_xh_imul(seed, 0xE8980BA3) >> 16) % 6]
+    try:
+        gen = _XHamsterByteGenerator(algo_id, seed + _XHAMSTER_KEY)
+        output = bytes(b ^ next(gen) for b in byte_data[:-4])[:-1]
+        text = output.decode("utf-8")
+    except Exception:
+        warn(f'Skipping format "{format_id}": Unable to decipher URL')
+        return None
+
+    if text.startswith(("http://", "https://")):
+        return text
+    if text.startswith("//"):
+        return "https:" + text
+    warn(f'Skipping format "{format_id}": Unable to decipher URL')
+    return None
+
+
+def ensure_xhamster_fix():
+    """Apply the XHamster patch to the old extractor only (once)."""
+    try:
+        module = importlib.import_module("yt_dlp.extractor.xhamster")
+        cls = module.XHamsterIE
+    except Exception:
+        return False
+    if hasattr(cls, "_TABLE"):
+        return False
+    with _XHAMSTER_PATCH_LOCK:
+        if getattr(cls, "_ud_xhamster_patched", False) or hasattr(cls, "_TABLE"):
+            return True
+        try:
+            cls._TABLE = _XHAMSTER_TABLE
+            cls._KEY = _XHAMSTER_KEY
+            cls._ORDER = list(_XHAMSTER_ORDER)
+            cls._decipher_format_url = _xh_decipher_format_url
+            cls._ud_xhamster_patched = True
+        except Exception:
+            return False
+    return True
+
+
+ensure_xhamster_fix()
+
+
+def _rate_limit(request: Request, kind: str):
+    limit, window = RATE_LIMITS[kind]
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    bucket = [t for t in _hits.get(ip, []) if now - t < window]
+    if len(bucket) >= limit:
+        raise HTTPException(status_code=429, detail="Too many requests, please wait a minute.")
+    bucket.append(now)
+    _hits[ip] = bucket
+
+
+def _validate_url(url: str) -> str:
+    url = (url or "").strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="Please enter a valid http(s) URL.")
+    host = parsed.hostname.lower()
+    if host in ("localhost",) or host.endswith(".local"):
+        raise HTTPException(status_code=400, detail="Local addresses are not allowed.")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            ip = ipaddress.ip_address(socket.gethostbyname(host))
+        except Exception:
+            ip = None
+    if ip is not None and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved):
+        raise HTTPException(status_code=400, detail="Local/private addresses are not allowed.")
+    return url
+
+
+class InfoRequest(BaseModel):
+    url: str
+
+
+class JobRequest(BaseModel):
+    urls: list[str]
+    mode: str = "video"  # video | audio
+    quality: int = 1080  # target height (video mode)
+    audio_format: str = "mp3-128"
+    turbo: bool = False
+    fallback: str = "lower"  # lower | higher (batch/playlist only)
+    clip_start: int | None = None
+    clip_end: int | None = None
+
+
+# --- Desktop-app parity constants (same lists/semantics as D:\work\app.py) ---
+VIDEO_STANDARDS = [2160, 1440, 1080, 720, 480, 360, 240, 144]
+AUDIO_FORMAT_KEYS = ("m4a", "mp3-320", "mp3-192", "mp3-128", "opus", "flac", "wav")
+MAX_PLAYLIST_ITEMS = 20  # web cap per playlist (downloaded as one ZIP)
+MAX_JOB_URLS = 20
+MAX_TOTAL_ITEMS = 50
+
+
+def _find_ffmpeg():
+    return shutil.which("ffmpeg")
+
+
+def _js_runtimes_opts():
+    # Same idea as the desktop app: use deno/node for JS challenges if present.
+    opts = {}
+    deno = shutil.which("deno")
+    if deno:
+        opts["deno"] = {"path": deno}
+    node = shutil.which("node")
+    if node:
+        opts["node"] = {"path": node}
+    return opts
+
+
+_ARIA2C_EXE = None
+_ARIA2C_SEARCHED = False
+
+
+def _aria2c_candidates():
+    env = None
+    import os
+
+    env = os.getenv("ARIA2C_PATH")
+    cands = []
+    if env:
+        cands.append(env)
+    found = shutil.which("aria2c")
+    if found:
+        cands.append(found)
+    cands += [
+        str(BASE / "bin" / "aria2c.exe"),
+        str(BASE / "bin" / "aria2c"),
+        str(BASE / "aria2c.exe"),
+        str(BASE / "aria2c"),
+        # Desktop app's own folder on this machine (its _find_binary checks
+        # the app dir first, which is why Turbo works there).
+        r"D:\work\aria2c.exe",
+        r"D:\work\UniversalMediaDownloader\bin\aria2c.exe",
+    ]
+    return cands
+
+
+def _aria2c_available() -> bool:
+    """True if aria2c exists on PATH, in the project, or in the release bundle."""
+    for c in _aria2c_candidates():
+        try:
+            if c and Path(c).is_file():
+                return True
+        except Exception:
+            pass
+    bundle = BASE.parent / "universal-downloader-release" / "ffmpeg-bundle.zip"
+    try:
+        if bundle.is_file():
+            with zipfile.ZipFile(bundle) as zf:
+                return any(n.replace("\\", "/").endswith("aria2c.exe") for n in zf.namelist())
+    except Exception:
+        pass
+    return False
+
+
+def _get_aria2c_exe():
+    """Locate aria2c, extracting bin/aria2c.exe from the sibling release bundle if needed."""
+    global _ARIA2C_EXE, _ARIA2C_SEARCHED
+    if _ARIA2C_SEARCHED:
+        return _ARIA2C_EXE
+    _ARIA2C_SEARCHED = True
+    for c in _aria2c_candidates():
+        try:
+            if c and Path(c).is_file():
+                _ARIA2C_EXE = c
+                return _ARIA2C_EXE
+        except Exception:
+            pass
+    bundle = BASE.parent / "universal-downloader-release" / "ffmpeg-bundle.zip"
+    try:
+        if bundle.is_file():
+            with zipfile.ZipFile(bundle) as zf:
+                member = next(
+                    (n for n in zf.namelist() if n.replace("\\", "/").endswith("bin/aria2c.exe")),
+                    None,
+                )
+                if member:
+                    dest_dir = Path(tempfile.gettempdir()) / "udl-aria2"
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    dest = dest_dir / "aria2c.exe"
+                    if not dest.is_file():
+                        dest.write_bytes(zf.read(member))
+                    _ARIA2C_EXE = str(dest)
+                    return _ARIA2C_EXE
+    except Exception:
+        pass
+    return None
+
+
+def _ydl_opts(extra=None):
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 20,
+        "retries": 3,
+        "max_filesize": MAX_FILESIZE,
+        "js_runtimes": _js_runtimes_opts(),
+    }
+    if extra:
+        opts.update(extra)
+    return opts
+
+
+def _extract_info_sync(url: str):
+    # extract_flat=in_playlist (same as desktop analysis): playlist entries
+    # come back lightweight, single videos still get full formats.
+    with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if not info:
+        raise ValueError("Could not read this link. Check the URL and try again.")
+    entries = info.get("entries")
+    if info.get("_type") == "playlist" or entries is not None:
+        try:
+            sliced = list(itertools.islice(iter(entries), 201))
+        except TypeError:
+            sliced = list(entries)[:201] if entries else []
+        raw_count = info.get("playlist_count")
+        count = int(raw_count) if raw_count is not None else len(sliced)
+        clean_entries = []
+        for e in sliced[:200]:
+            if isinstance(e, dict):
+                clean_entries.append({
+                    "title": e.get("title"),
+                    "duration": e.get("duration"),
+                    "url": e.get("webpage_url") or e.get("url"),
+                })
+        return {
+            "type": "playlist",
+            "title": info.get("title"),
+            "playlist_count": count,
+            "entries": clean_entries,
+            "truncated": count > len(clean_entries),
+            "duration": None,
+            "thumbnail": info.get("thumbnail"),
+            "uploader": info.get("uploader"),
+            "max_height": None,
+            "available_heights": [],
+            "formats": [],
+        }
+    duration = info.get("duration")
+    if duration and duration > MAX_DURATION:
+        raise ValueError("This media is longer than 4 hours and cannot be processed here.")
+
+    # Clean list for the UI: drop storyboards/junk, drop audio-only rows
+    # (covered by the dedicated MP3 card), and keep a single best format
+    # per resolution height, sorted highest first.
+    by_height = {}
+    for f in info.get("formats") or []:
+        fid = str(f.get("format_id") or "")
+        if not fid or not f.get("url"):
+            continue
+        ext = (f.get("ext") or "").lower()
+        note = (f.get("format_note") or "").lower()
+        if ext == "mhtml" or "storyboard" in note:
+            continue
+        vcodec = f.get("vcodec") or "none"
+        acodec = f.get("acodec") or "none"
+        if vcodec == "none":
+            continue
+        height = f.get("height")
+        if not height:
+            continue
+        size = f.get("filesize") or f.get("filesize_approx")
+        score = (
+            1 if acodec != "none" else 0,
+            1 if ext == "mp4" else 0,
+            1 if size else 0,
+            f.get("tbr") or 0,
+            f.get("fps") or 0,
+        )
+        entry = {
+            "format_id": fid,
+            "ext": f.get("ext"),
+            "width": f.get("width"),
+            "height": height,
+            "vcodec": f.get("vcodec"),
+            "acodec": f.get("acodec"),
+            "filesize": int(size) if size else None,
+        }
+        current = by_height.get(height)
+        if current is None or score > current[0]:
+            by_height[height] = (score, entry)
+    formats = [e for _, e in sorted(by_height.values(), key=lambda x: x[1]["height"], reverse=True)][:10]
+    return {
+        "type": "video",
+        "title": info.get("title"),
+        "duration": info.get("duration"),
+        "thumbnail": info.get("thumbnail"),
+        "uploader": info.get("uploader"),
+        "formats": formats,
+        "max_height": max(by_height) if by_height else None,
+        "available_heights": sorted(by_height.keys(), reverse=True),
+    }
+
+
+def _is_safe_format_id(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,40}", value or ""))
+
+
+def _lookup_codecs(url: str, fid: str):
+    try:
+        with yt_dlp.YoutubeDL(_ydl_opts({"quiet": True, "no_warnings": True})) as ydl:
+            info = ydl.extract_info(url, download=False)
+        for f in (info or {}).get("formats") or []:
+            if str(f.get("format_id")) == fid:
+                return ((f.get("vcodec") or "none"), (f.get("acodec") or "none"))
+    except Exception:
+        pass
+    return None
+
+
+def _download_sync(url: str, requested: str):
+    tmpdir = Path(tempfile.mkdtemp(prefix="udl-"))
+    opts = _ydl_opts({
+        "outtmpl": str(tmpdir / "%(title).80s.%(ext)s"),
+        "quiet": False,
+        "no_warnings": False,
+        "retries": 5,
+        "fragment_retries": 5,
+        "concurrent_fragment_downloads": 4,
+        "merge_output_format": "mp4",
+    })
+    if requested == "audio":
+        opts["format"] = "bestaudio/best"
+        opts["postprocessors"] = [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "0",
+        }]
+    elif requested and requested != "best":
+        if not _is_safe_format_id(requested):
+            raise ValueError("Invalid format selection.")
+        codecs = _lookup_codecs(url, requested)
+        if codecs and codecs[0] == "none":
+            opts["format"] = requested
+            opts["postprocessors"] = [{
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "0",
+            }]
+        elif codecs and codecs[1] == "none":
+            opts["format"] = f"{requested}+bestaudio/best"
+        else:
+            opts["format"] = requested
+    else:
+        opts["format"] = "bestvideo*+bestaudio/best[ext=mp4]/bestvideo+bestaudio/best"
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        rc = ydl.download([url])
+    if rc != 0:
+        raise ValueError("Download failed for this link. The site may block direct downloads.")
+
+    candidates = [
+        p for p in tmpdir.iterdir()
+        if p.is_file() and p.suffix.lower() not in (".part", ".ytdl", ".temp")
+    ]
+    if not candidates:
+        raise ValueError("No file was produced for this link.")
+    return max(candidates, key=lambda p: p.stat().st_size)
+
+
+def _cleanup(path: Path):
+    try:
+        path.unlink(missing_ok=True)
+        path.parent.rmdir()
+    except Exception:
+        pass
+
+
+# ============ Download jobs (desktop-parity engine) ============
+# Frontend POSTs /api/download/jobs, polls status (progress + log lines),
+# then fetches the finished file. Supports: target-quality cap, nearest-higher
+# fallback for batches, 7 audio formats, time-range clipping (fast local trim
+# for videos <= 20 min like the desktop app, download_ranges otherwise),
+# playlists (first MAX_PLAYLIST_ITEMS items, delivered as one ZIP),
+# multiple URLs, aria2c turbo when available, and cancellation.
+
+_jobs = {}
+_jobs_lock = threading.Lock()
+
+
+def _fmt_hms(sec):
+    try:
+        sec = int(round(float(sec)))
+    except Exception:
+        sec = 0
+    return f"{sec // 3600:02d}:{(sec % 3600) // 60:02d}:{sec % 60:02d}"
+
+
+def _fmt_speed(bps):
+    try:
+        bps = float(bps or 0)
+    except Exception:
+        return ""
+    if bps <= 0:
+        return ""
+    if bps < 1024:
+        return f"{bps:.0f} B/s"
+    if bps < 1024 * 1024:
+        return f"{bps / 1024:.1f} KiB/s"
+    return f"{bps / 1048576:.2f} MiB/s"
+
+
+def _job_log(job, msg):
+    line = str(msg).strip()
+    if not line:
+        return
+    with _jobs_lock:
+        job["log"].append(line)
+        if len(job["log"]) > 300:
+            job["log"] = job["log"][-300:]
+
+
+def _audio_format_opts(key):
+    """(format_str, postprocessors|None) — same mapping as desktop get_format_options."""
+    if key == "m4a":
+        return "ba[ext=m4a]/ba/b", None
+    if key == "opus":
+        return "ba[ext=opus]/ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "opus"}]
+    if key == "flac":
+        return "ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}]
+    if key == "wav":
+        return "ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}]
+    kbps = {"mp3-320": "320", "mp3-192": "192"}.get(key, "128")
+    return "ba/b", [{
+        "key": "FFmpegExtractAudio",
+        "preferredcodec": "mp3",
+        "preferredquality": kbps,
+    }]
+
+
+def _video_format_opts(target, batch, fallback):
+    """(format_str, format_sort|None) — desktop semantics: cap at target,
+    or nearest-at-or-above chain for batch/playlist with fallback=higher."""
+    if batch and fallback == "higher":
+        standards = sorted(VIDEO_STANDARDS)
+        idx = standards.index(target) if target in standards else 5
+        filters = []
+        for i in range(idx, len(standards)):
+            curr = standards[i]
+            prev = standards[i - 1] if i > 0 else 0
+            c_lim = curr + 15
+            p_lim = prev + 15 if prev > 0 else 0
+            filters.append(
+                f"bestvideo*[width>=?height][height<={c_lim}][height>{p_lim}]+bestaudio"
+                f"/bestvideo*[height>width][width<={c_lim}][width>{p_lim}]+bestaudio"
+                f"/best[width>=?height][height<={c_lim}][height>{p_lim}]"
+                f"/best[height>width][width<={c_lim}][width>{p_lim}]"
+            )
+        t_lim = target + 15
+        filters.append(
+            f"bestvideo*[width>=?height][height<={t_lim}]+bestaudio"
+            f"/bestvideo*[height>width][width<={t_lim}]+bestaudio"
+            f"/bestvideo*+bestaudio/best"
+        )
+        return "/".join(filters), None
+    return "bestvideo*+bestaudio/best", [f"res:{int(target)}"]
+
+
+def _safe_dirname(name):
+    cleaned = re.sub(r'[\\/:*?"<>|]', "_", str(name or "Playlist")).strip(" .")
+    return (cleaned[:60] or "Playlist")
+
+
+def _make_zip(files, zip_path: Path, base_dir: Path):
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in files:
+            f = Path(f)
+            try:
+                arc = f.relative_to(base_dir)
+            except ValueError:
+                arc = Path(f.name)
+            zf.write(f, arc)
+    return zip_path
+
+
+class _JobLogger:
+    def __init__(self, job):
+        self.job = job
+
+    def debug(self, msg):
+        m = re.search(r"Downloading (?:video|item) (\d+) of (\d+)", str(msg), re.IGNORECASE)
+        if m:
+            with _jobs_lock:
+                self.job["progress"]["item"] = int(m.group(1))
+                self.job["progress"]["total_items"] = int(m.group(2))
+
+    def info(self, msg):
+        self.debug(msg)
+
+    def warning(self, msg):
+        if self.job.get("cancel"):
+            return
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).strip()
+        if clean and "JavaScript runtime" not in clean:
+            _job_log(self.job, f"[تنبيه] {clean[:220]}")
+
+    def error(self, msg):
+        if self.job.get("cancel"):
+            return
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).strip()
+        if clean:
+            _job_log(self.job, f"[خطأ] {clean[:260]}")
+
+
+def _job_progress_hook(job):
+    def hook(d):
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        fn = d.get("filename")
+        if d.get("status") == "finished" and fn:
+            _job_log(job, f"[اكتمل] {Path(fn).name}")
+            return
+        if d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            dl = d.get("downloaded_bytes") or 0
+            with _jobs_lock:
+                p = job["progress"]
+                p["percent"] = round(dl * 100.0 / total, 1) if total else None
+                p["downloaded"] = int(dl)
+                p["total"] = int(total) if total else 0
+                p["speed"] = _fmt_speed(d.get("speed") or 0)
+                eta = d.get("eta")
+                p["eta"] = _fmt_hms(eta) if eta else ""
+    return hook
+
+
+def _walk_files(base: Path):
+    if not base.exists():
+        return set()
+    return {p for p in base.rglob("*") if p.is_file()}
+
+
+def _new_media_files(before, after):
+    out = []
+    for p in after - before:
+        if p.suffix.lower() in (".part", ".ytdl", ".temp", ".aria2"):
+            continue
+        out.append(p)
+    return sorted(out, key=lambda p: p.stat().st_size, reverse=True)
+
+
+def _download_one_item(job, cfg, url, out_dir: Path):
+    """Download one single-video URL into out_dir; returns produced file paths."""
+    mode = cfg["mode"]
+    is_audio = mode == "audio"
+    clip = cfg.get("clip")  # (start, end) | None
+    turbo_ok = bool(cfg.get("turbo")) and not is_audio and not clip
+
+    info = None
+    duration = None
+    try:
+        with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+        if info.get("duration"):
+            duration = int(round(float(info["duration"])))
+    except Exception:
+        info = None
+
+    if clip and duration:
+        s_sec, e_sec = clip
+        if s_sec >= duration or e_sec > duration:
+            raise ValueError(
+                f"وقت الاقتطاع المطلوب ({_fmt_hms(e_sec)}) يتجاوز مدة الفيديو ({_fmt_hms(duration)})"
+            )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if is_audio:
+        fmt_str, pps = _audio_format_opts(cfg["audio_format"])
+        fmt_sort = None
+    else:
+        fmt_str, fmt_sort = _video_format_opts(cfg["quality"], cfg.get("_batch", False), cfg.get("fallback", "lower"))
+        pps = None
+
+    local_clip = bool(clip and duration and 0 < duration <= 1200)
+    ffmpeg_exe = _find_ffmpeg()
+
+    if local_clip and not ffmpeg_exe:
+        raise ValueError("أداة ffmpeg مطلوبة لإتمام عملية الاقتطاع وهي غير متوفرة على الخادم")
+
+    opts = _ydl_opts({
+        "outtmpl": str(out_dir / "%(title).80s.%(ext)s"),
+        "quiet": False,
+        "no_warnings": False,
+        "retries": 5,
+        "fragment_retries": 5,
+        "concurrent_fragment_downloads": 4,
+        "merge_output_format": "mp4/mkv" if not is_audio else None,
+        "progress_hooks": [_job_progress_hook(job)],
+        "logger": _JobLogger(job),
+    })
+    if fmt_sort:
+        opts["format_sort"] = fmt_sort
+
+    if turbo_ok:
+        aria2 = _get_aria2c_exe()
+        if aria2:
+            opts["external_downloader"] = {"http": aria2, "https": aria2}
+            opts["external_downloader_args"] = {
+                "default": ["-s", "8", "-x", "8", "-k", "1M", "-j", "8"]
+            }
+            opts.pop("concurrent_fragment_downloads", None)
+            _job_log(job, "[نظام] وضع التوربو: تم تفعيل Aria2c لتسريع التحميل")
+        else:
+            _job_log(job, "[تنبيه] وضع التوربو مطلوب لكن Aria2c غير متوفر — تم التحميل بالمحرك العادي")
+
+    if local_clip:
+        # Fast path (same as desktop): download the raw source at full speed,
+        # defer audio conversion, then trim+convert locally with one ffmpeg call.
+        src_dir = out_dir / "_src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        raw_opts = dict(opts)
+        raw_opts["outtmpl"] = str(src_dir / "%(title).80s.%(ext)s")
+        raw_opts.pop("postprocessors", None)
+        if is_audio:
+            raw_opts["format"] = {
+                "m4a": "ba[ext=m4a]/ba/b",
+                "opus": "ba[ext=opus]/ba/b",
+            }.get(cfg["audio_format"], "ba/b")
+            raw_opts.pop("merge_output_format", None)
+        else:
+            raw_opts["format"] = fmt_str
+        before = _walk_files(src_dir)
+        with yt_dlp.YoutubeDL(raw_opts) as ydl:
+            rc = ydl.download([url])
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        if rc != 0:
+            raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
+        got = _new_media_files(before, _walk_files(src_dir))
+        if not got:
+            raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
+        source = got[0]
+        s_sec, e_sec = clip
+        clip_dur = e_sec - s_sec
+        if is_audio:
+            key = cfg["audio_format"]
+            if key == "mp3-320":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "libmp3lame", "-b:a", "320k", str(out_dir / (source.stem + ".mp3"))]
+            elif key == "mp3-192":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "libmp3lame", "-b:a", "192k", str(out_dir / (source.stem + ".mp3"))]
+            elif key == "mp3-128":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "libmp3lame", "-b:a", "128k", str(out_dir / (source.stem + ".mp3"))]
+            elif key == "flac":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "flac", str(out_dir / (source.stem + ".flac"))]
+            elif key == "wav":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "pcm_s16le", str(out_dir / (source.stem + ".wav"))]
+            else:  # m4a / opus native copy
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "copy", str(out_dir / source.name)]
+        else:
+            cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                   "-c", "copy", "-avoid_negative_ts", "make_zero", str(out_dir / source.name)]
+        final_path = Path(cmd[-1])
+        proc = subprocess.run(cmd, capture_output=True, timeout=900)
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        shutil.rmtree(src_dir, ignore_errors=True)
+        if proc.returncode != 0 or not final_path.exists() or final_path.stat().st_size == 0:
+            err = (proc.stderr or b"").decode("utf-8", errors="ignore").strip()
+            raise ValueError(f"فشل قص المقطع: {err[-250:]}" if err else "فشل قص المقطع")
+        return [final_path]
+
+    # Normal path (clip via download_ranges when >20 min or duration unknown)
+    opts["format"] = fmt_str
+    if pps:
+        opts["postprocessors"] = pps
+    if clip and download_range_func is not None:
+        s_sec, e_sec = clip
+        opts["download_ranges"] = download_range_func(None, [(s_sec, e_sec)])
+        opts["force_keyframes_at_cuts"] = False
+    before = _walk_files(out_dir)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        rc = ydl.download([url])
+    if job.get("cancel"):
+        raise DownloadCancelled("USER_CANCELLED")
+    if rc != 0:
+        raise ValueError("فشل التحميل لهذا الرابط — قد يحظر الموقع التنزيل المباشر")
+    got = _new_media_files(before, _walk_files(out_dir))
+    if not got:
+        raise ValueError("لم يُنتج أي ملف لهذا الرابط")
+    return got[:1]
+
+
+def _job_worker(job_id):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    if job is None:
+        return
+    cfg = job["cfg"]
+    jobdir = Path(job["dir"])
+    try:
+        _job_log(job, "[تحضير] جاري تجهيز واستخراج بيانات الروابط...")
+        queue = []  # (url, playlist_title|None)
+        saw_playlist = False
+        playlist_title = None
+        for u in cfg["urls"]:
+            if job.get("cancel"):
+                raise DownloadCancelled("USER_CANCELLED")
+            pl_info = None
+            try:
+                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+                    pl_info = ydl.extract_info(u, download=False) or {}
+            except Exception:
+                pl_info = None
+            entries = (pl_info or {}).get("entries")
+            if pl_info and (pl_info.get("_type") == "playlist" or entries is not None):
+                saw_playlist = True
+                playlist_title = pl_info.get("title") or "Playlist"
+                raw_count = pl_info.get("playlist_count")
+                try:
+                    sliced = list(itertools.islice(iter(entries), MAX_PLAYLIST_ITEMS + 1))
+                except TypeError:
+                    sliced = list(entries)[: MAX_PLAYLIST_ITEMS + 1]
+                if raw_count is not None and int(raw_count) > MAX_PLAYLIST_ITEMS:
+                    _job_log(job, f"[قائمة تشغيل] {str(playlist_title)[:60]} — سيتم تحميل أول {MAX_PLAYLIST_ITEMS} عنصر كحزمة ZIP في نسخة الويب (العدد الكلي {int(raw_count)})")
+                for e in sliced[:MAX_PLAYLIST_ITEMS]:
+                    if isinstance(e, dict):
+                        eu = e.get("webpage_url") or e.get("url")
+                        if eu:
+                            queue.append((eu, playlist_title))
+            else:
+                queue.append((u, None))
+        if len(queue) > MAX_TOTAL_ITEMS:
+            _job_log(job, f"[تنبيه] تم اقتصار العناصر على أول {MAX_TOTAL_ITEMS} عنصر")
+            queue = queue[:MAX_TOTAL_ITEMS]
+        if not queue:
+            raise ValueError("لا توجد عناصر قابلة للتحميل في الروابط المدخلة")
+        cfg["_batch"] = bool(saw_playlist or len(cfg["urls"]) > 1 or len(queue) > 1)
+        with _jobs_lock:
+            job["progress"]["total_items"] = len(queue)
+            job["is_batch"] = cfg["_batch"]
+
+        files = []
+        failed = 0
+        for idx, (item_url, pl_title) in enumerate(queue, start=1):
+            if job.get("cancel"):
+                raise DownloadCancelled("USER_CANCELLED")
+            with _jobs_lock:
+                job["progress"]["item"] = idx
+                job["progress"]["total_items"] = len(queue)
+            _job_log(job, f"[{idx}/{len(queue)}] جاري المعالجة: {item_url[:70]}")
+            out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
+            try:
+                got = _download_one_item(job, cfg, item_url, out_dir)
+                files.extend(got)
+            except DownloadCancelled:
+                raise
+            except Exception as item_ex:
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                failed += 1
+                _job_log(job, f"[{idx}/{len(queue)}] [خطأ] {str(item_ex)[:220]}")
+                if not cfg["_batch"]:
+                    raise
+
+        if not files:
+            raise ValueError(f"فشل تحميل جميع العناصر ({failed} عناصر)")
+        if failed:
+            _job_log(job, f"[اكتمل جزئياً] نجح {len(queue) - failed} عنصر، فشل {failed} عنصر — سيتم تسليم الناجحات")
+        if len(files) == 1:
+            job["result_path"] = str(files[0])
+            job["download_name"] = files[0].name
+        else:
+            zip_name = (f"{_safe_dirname(playlist_title)[:40]}.zip" if playlist_title and saw_playlist else "downloads.zip")
+            zip_path = _make_zip(files, jobdir / "bundle.zip", jobdir)
+            job["result_path"] = str(zip_path)
+            job["download_name"] = zip_name
+        with _jobs_lock:
+            job["state"] = "done"
+            job["progress"]["percent"] = 100.0
+        _job_log(job, f"[اكتمل] تم تجهيز الملف بنجاح: {job['download_name']}")
+    except DownloadCancelled:
+        with _jobs_lock:
+            job["state"] = "cancelled"
+        _job_log(job, "[إلغاء] تم إيقاف التحميل وإلغاء العملية")
+        shutil.rmtree(jobdir, ignore_errors=True)
+    except Exception as exc:
+        if job.get("cancel"):
+            with _jobs_lock:
+                job["state"] = "cancelled"
+            _job_log(job, "[إلغاء] تم إيقاف التحميل وإلغاء العملية")
+            shutil.rmtree(jobdir, ignore_errors=True)
+        else:
+            with _jobs_lock:
+                job["state"] = "error"
+                job["error"] = str(exc)[:300]
+            _job_log(job, f"[خطأ] {str(exc)[:260]}")
+            shutil.rmtree(jobdir, ignore_errors=True)
+    finally:
+        with _jobs_lock:
+            job["finished_at"] = time.time()
+
+
+def _prune_old_jobs():
+    now = time.time()
+    with _jobs_lock:
+        old = [
+            jid for jid, j in _jobs.items()
+            if j["state"] in ("done", "error", "cancelled")
+            and now - (j.get("finished_at") or j["created_at"]) > 600
+        ]
+        for jid in old:
+            _jobs.pop(jid, None)
+
+
+def _cleanup_job(job_id):
+    with _jobs_lock:
+        job = _jobs.pop(job_id, None)
+    if job:
+        shutil.rmtree(job.get("dir", ""), ignore_errors=True)
+
+
+@app.post("/api/download/jobs")
+async def create_job(payload: JobRequest, request: Request):
+    urls = [u.strip() for u in (payload.urls or []) if u and u.strip()]
+    if not urls:
+        raise HTTPException(status_code=400, detail="الصق رابط فيديو واحداً على الأقل")
+    if len(urls) > MAX_JOB_URLS:
+        raise HTTPException(status_code=400, detail=f"الحد الأقصى {MAX_JOB_URLS} روابط في المهمة الواحدة")
+    clean_urls = [_validate_url(u) for u in urls]
+    if payload.mode not in ("video", "audio"):
+        raise HTTPException(status_code=400, detail="Invalid mode")
+    if payload.audio_format not in AUDIO_FORMAT_KEYS:
+        raise HTTPException(status_code=400, detail="Invalid audio format")
+    if payload.fallback not in ("lower", "higher"):
+        raise HTTPException(status_code=400, detail="Invalid fallback")
+    quality = int(payload.quality or 1080)
+    if quality < 100 or quality > 4320:
+        raise HTTPException(status_code=400, detail="Invalid quality")
+    clip = None
+    if payload.clip_start is not None or payload.clip_end is not None:
+        if payload.clip_start is None or payload.clip_end is None:
+            raise HTTPException(status_code=400, detail="حدّد وقت بداية ونهاية الاقتطاع معاً")
+        s_sec, e_sec = int(payload.clip_start), int(payload.clip_end)
+        if s_sec < 0 or e_sec <= s_sec:
+            raise HTTPException(status_code=400, detail="وقت النهاية يجب أن يكون أكبر من وقت البداية!")
+        clip = (s_sec, e_sec)
+
+    _rate_limit(request, "download")
+    _prune_old_jobs()
+    job_id = uuid.uuid4().hex
+    jobdir = Path(tempfile.mkdtemp(prefix="udl-job-"))
+    job = {
+        "id": job_id,
+        "state": "running",
+        "cfg": {
+            "urls": clean_urls,
+            "mode": payload.mode,
+            "quality": quality,
+            "audio_format": payload.audio_format,
+            "turbo": bool(payload.turbo),
+            "fallback": payload.fallback,
+            "clip": clip,
+        },
+        "dir": str(jobdir),
+        "created_at": time.time(),
+        "finished_at": None,
+        "cancel": False,
+        "error": None,
+        "result_path": None,
+        "download_name": None,
+        "is_batch": False,
+        "progress": {"percent": None, "downloaded": 0, "total": 0, "speed": "", "eta": "", "item": 0, "total_items": 0},
+        "log": [],
+    }
+    with _jobs_lock:
+        _jobs[job_id] = job
+    threading.Thread(target=_job_worker, args=(job_id,), daemon=True).start()
+    return {"job_id": job_id, "state": "queued"}
+
+
+@app.get("/api/download/jobs/{job_id}")
+def job_status(job_id: str):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return {
+            "state": job["state"],
+            "progress": dict(job["progress"]),
+            "log": list(job["log"]),
+            "error": job["error"],
+            "download_name": job["download_name"],
+            "is_batch": job["is_batch"],
+        }
+
+
+@app.post("/api/download/jobs/{job_id}/cancel")
+def job_cancel(job_id: str):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job["state"] in ("running", "queued"):
+            job["cancel"] = True
+            return {"state": "cancelling"}
+        return {"state": job["state"]}
+
+
+@app.get("/api/download/jobs/{job_id}/file")
+def job_file(job_id: str):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job["state"] != "done" or not job["result_path"]:
+            raise HTTPException(status_code=409, detail=f"Job not ready (state={job['state']})")
+        path = Path(job["result_path"])
+        name = job["download_name"] or path.name
+    if not path.is_file():
+        raise HTTPException(status_code=410, detail="File no longer available")
+    media_type = "application/zip" if path.suffix.lower() == ".zip" else (mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=name,
+        background=BackgroundTask(_cleanup_job, job_id),
+    )
+
+
+@app.get("/")
+def home():
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "yt_dlp": yt_dlp.version.__version__,
+        "ffmpeg": bool(_find_ffmpeg()),
+        "aria2": _aria2c_available(),
+    }
+
+
+@app.post("/api/info")
+async def info_endpoint(payload: InfoRequest, request: Request):
+    _rate_limit(request, "info")
+    url = _validate_url(payload.url)
+    try:
+        data = await asyncio.to_thread(_extract_info_sync, url)
+    except HTTPException:
+        raise
+    except Exception as exc:  # yt-dlp errors carry user-readable messages
+        return JSONResponse(status_code=400, content={"error": str(exc)[:300]})
+    return data
+
+
+@app.get("/api/download")
+async def download_endpoint(request: Request, url: str = Query(...), format: str = Query("best")):
+    _rate_limit(request, "download")
+    url = _validate_url(url)
+    try:
+        filepath = await asyncio.to_thread(_download_sync, url, format)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)[:300]})
+    media_type = mimetypes.guess_type(filepath.name)[0] or "application/octet-stream"
+    return FileResponse(
+        filepath,
+        media_type=media_type,
+        filename=filepath.name,
+        background=BackgroundTask(_cleanup, filepath),
+    )
