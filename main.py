@@ -662,7 +662,14 @@ def _video_format_opts(target, batch, fallback):
             f"/bestvideo*+bestaudio/best"
         )
         return "/".join(filters), None
-    return "bestvideo*+bestaudio/best", [f"res:{int(target)}"]
+    # Prefer classic AVC1 MP4 + M4A: those direct URLs download reliably
+    # from datacenter IPs, while AV01/VP9 URLs often 403 there and yt-dlp
+    # then falls back to an audio-only file. Full chain keeps fallbacks.
+    return (
+        "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]"
+        "/bestvideo[ext=mp4]+bestaudio"
+        "/bestvideo*+bestaudio/best"
+    ), [f"res:{int(target)}"]
 
 
 def _safe_dirname(name):
