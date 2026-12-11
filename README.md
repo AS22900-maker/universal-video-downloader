@@ -1,3 +1,14 @@
+---
+title: Universal Video Downloader
+emoji: 📥
+colorFrom: violet
+colorTo: yellow
+sdk: docker
+app_port: 7860
+pinned: false
+license: mit
+---
+
 # Universal Video Downloader — Web Version
 
 A premium web experience (sticky nav, hero tool panel, features /
