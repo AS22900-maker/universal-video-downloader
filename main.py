@@ -390,13 +390,14 @@ def _ydl_opts(extra=None):
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
     }
-    # YouTube blocks cookie-less web/web_creator/android_vr/visionos
-    # clients from datacenter IPs ("Sign in to confirm you're not a bot").
-    # web_embedded works around the sign-in request; combined with the
-    # bgutil PO-token server (started in Docker CMD) it returns real
-    # formats (up to 1080p) without cookies. With server cookies
-    # (YOUTUBE_COOKIES env) the default clients give full quality instead.
-    # Other sites ignore both settings.
+    # YouTube blocks cookie-less web/web_creator/android_vr/web_embedded/
+    # mweb clients from datacenter IPs ("Sign in to confirm you're not a
+    # bot"). visionos ALONE bypasses the wall and returns full formats
+    # (up to 2160p); the default tv_samsung+visionos pair fails because
+    # tv_samsung's hard error aborts the merge. The bgutil PO-token server
+    # (started in Docker CMD) supplies tokens when clients require them.
+    # With server cookies (YOUTUBE_COOKIES env) the default clients give
+    # full quality instead. Other sites ignore both settings.
     cookie_file = _cookie_file()
     if cookie_file:
         opts["cookiefile"] = cookie_file
