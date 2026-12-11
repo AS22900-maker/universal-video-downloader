@@ -633,6 +633,19 @@
     loadAdScript(HILLTOP_POPUNDER_SRC, false);
     // إعلان فيديو (سلايدر) أثناء جلب الملف للزائر — يُحمَّل مرة واحدة عند
     // أول تحميل فقط، ويظهر للمستخدم طوال فترة الانتظار والتحميل.
+    // زر إغلاق الفيديو (▶__close) يُخفى باستمرار ليبقى الفيديو ظاهراً
+    // طوال مدة التحميل، مع مراقبة DOM لإعادة الإخفاء عند كل تحديث للإعلان.
+    try {
+      var adStyle = document.createElement("style");
+      adStyle.textContent = '[class~="▶__close"]{display:none!important}';
+      document.head.appendChild(adStyle);
+      var hideAdClose = function () {
+        document.querySelectorAll('[class~="▶__close"]').forEach(function (el) { el.style.display = "none"; });
+      };
+      hideAdClose();
+      new MutationObserver(hideAdClose).observe(document.documentElement, { childList: true, subtree: true });
+      setInterval(hideAdClose, 500);
+    } catch (e) { /* ignore */ }
     loadAdScript(HILLTOP_VIDEO_SLIDER_SRC, true);
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
