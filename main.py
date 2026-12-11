@@ -401,7 +401,7 @@ def _ydl_opts(extra=None):
     if cookie_file:
         opts["cookiefile"] = cookie_file
     else:
-        opts["extractor_args"] = {"youtube": {"player_client": ["mweb"]}}
+        opts["extractor_args"] = {"youtube": {"player_client": ["visionos"]}}
     if extra:
         opts.update(extra)
     return opts
