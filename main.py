@@ -360,6 +360,11 @@ def _ydl_opts(extra=None):
         "retries": 3,
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
+        # YouTube blocks the default web client from datacenter IPs
+        # ("Sign in to confirm you're not a bot"). web_creator returns real
+        # formats (up to 1080p) without cookies; android_vr is a low-res
+        # fallback that also avoids the bot wall. Other sites ignore this.
+        "extractor_args": {"youtube": {"player_client": ["web_creator", "android_vr"]}},
     }
     if extra:
         opts.update(extra)

@@ -1,7 +1,10 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg aria2 \
+ && apt-get install -y --no-install-recommends ffmpeg aria2 curl ca-certificates xz-utils \
+ && curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o /tmp/node.tar.xz \
+ && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+ && rm /tmp/node.tar.xz \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
