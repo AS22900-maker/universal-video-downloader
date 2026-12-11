@@ -409,6 +409,33 @@ def _ydl_opts(extra=None):
     return opts
 
 
+_MEDIA_EXTS = {
+    "mp4", "webm", "mkv", "mov", "m4v", "avi", "wmv", "flv", "ts", "mts",
+    "m2ts", "3gp", "mp3", "m4a", "opus", "ogg", "flac", "wav", "aac",
+    "m3u8", "mpd",
+}
+
+
+def _check_direct_media(info):
+    """Reject direct-file (generic extractor) links that are not media
+    (e.g. APK/ZIP app files) with a clear message instead of letting
+    ffmpeg fail cryptically on them."""
+    if not isinstance(info, dict):
+        return
+    extractor = str(info.get("extractor_key") or info.get("extractor") or "").lower()
+    if extractor != "generic":
+        return
+    ext = str(info.get("ext") or "").lower().lstrip(".")
+    path = urlparse(str(info.get("url") or "")).path.lower()
+    path_ext = path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else ""
+    for cand in (ext, path_ext):
+        if cand and cand != "unknown" and cand not in _MEDIA_EXTS:
+            raise ValueError(
+                "هذا الرابط ملف تطبيق أو أرشيف وليس فيديو أو صوت. "
+                "الصق رابط فيديو مباشراً (mp4/webm) أو رابط صفحة فيديو."
+            )
+
+
 def _extract_info_sync(url: str):
     # extract_flat=in_playlist (same as desktop analysis): playlist entries
     # come back lightweight, single videos still get full formats.
@@ -416,6 +443,7 @@ def _extract_info_sync(url: str):
         info = ydl.extract_info(url, download=False)
     if not info:
         raise ValueError("Could not read this link. Check the URL and try again.")
+    _check_direct_media(info)
     entries = info.get("entries")
     if info.get("_type") == "playlist" or entries is not None:
         try:
@@ -771,6 +799,8 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             duration = int(round(float(info["duration"])))
     except Exception:
         info = None
+    if info:
+        _check_direct_media(info)
 
     if clip and duration:
         s_sec, e_sec = clip

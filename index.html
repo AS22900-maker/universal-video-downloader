@@ -622,7 +622,14 @@
     inv.src = cfg.src;
     slot.appendChild(inv);
   }
-  loadAdScript(HILLTOP_POPUNDER_SRC, false);
+  // البوب أندر لا يُحمَّل عند فتح الصفحة — يُفعَّل عند أول ضغطة على زر
+  // التحميل فقط (حتى لا يطفر المستخدم من نافذة قبل أن يبدأ عمله)، ومرة واحدة.
+  var popunderFired = false;
+  function armPopunderOnDownload() {
+    if (popunderFired) return;
+    popunderFired = true;
+    loadAdScript(HILLTOP_POPUNDER_SRC, false);
+  }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
   if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
   else loadBanner(HILLTOP_BANNER_MOBILE, "adSlotTop");
@@ -1353,6 +1360,7 @@
       clip_end: clip ? clip.end : null
     };
 
+    if (typeof armPopunderOnDownload === "function") armPopunderOnDownload();
     clearLog();
     logLine(t("dl_start"), "accent");
     setDownloadingUI(true);
