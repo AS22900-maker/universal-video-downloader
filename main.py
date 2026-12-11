@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -1167,6 +1167,12 @@ def job_file(job_id: str):
         filename=name,
         background=BackgroundTask(_cleanup_job, job_id),
     )
+
+
+@app.get("/c1e0c1c570ae0806dfb1.txt")
+def hilltop_verify_file():
+    # HilltopAds ownership verification file for the Railway domain.
+    return PlainTextResponse("c1e0c1c570ae0806dfb190062644b94c35a73b38")
 
 
 @app.get("/")
