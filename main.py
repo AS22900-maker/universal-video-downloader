@@ -386,6 +386,7 @@ def _ydl_opts(extra=None):
         "quiet": True,
         "no_warnings": True,
         "socket_timeout": 20,
+        "sleep_requests": 1,
         "retries": 3,
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
