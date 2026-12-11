@@ -439,6 +439,7 @@
 
       <div class="row btnrow">
         <button class="btn primary" id="downloadBtn" type="button">بدء التحميل الآن</button>
+        <button class="btn danger hidden" id="cancelBtn" type="button">إلغاء التحميل</button>
         <button class="btn" id="checkBtn" type="button" data-i18n="check">فحص الرابط</button>
         <span class="hint" data-i18n="hint_browser">يُحفظ الملف في مجلد تنزيلات متصفحك</span>
       </div>
@@ -716,6 +717,7 @@
       check: "فحص الرابط",
       download: "بدء التحميل الآن",
       cancel: "إلغاء التحميل",
+      cancel_arm: "متأكد؟ اضغط مرة أخرى للإلغاء",
       cancelling: "تم الإلغاء وجاري تنظيف الملفات المؤقتة...",
       cancelled: "تم إلغاء عملية التنزيل بنجاح",
       ready: "البرنامج جاهز للعمل",
@@ -813,6 +815,7 @@
       check: "Check Link",
       download: "Start Download Now",
       cancel: "Cancel Download",
+      cancel_arm: "Sure? Press again to cancel",
       cancelling: "Cancelled. Cleaning temporary files...",
       cancelled: "Download cancelled successfully",
       ready: "Program Ready",
@@ -894,6 +897,7 @@
   var urlTa = document.getElementById("url");
   var pasteBtn = document.getElementById("pasteBtn");
   var qualitySel = document.getElementById("qualitySel");
+  var cancelBtn = document.getElementById("cancelBtn");
   var audioOnlyChk = document.getElementById("audioOnly");
   var clipChk = document.getElementById("clipChk");
   var clipBox = document.getElementById("clipBox");
@@ -1031,8 +1035,7 @@
   }
 
   function updateDownloadBtnLabel() {
-    downloadBtn.textContent = state.downloading ? t("cancel") : t("download");
-    downloadBtn.classList.toggle("danger", state.downloading);
+    downloadBtn.textContent = state.downloading ? t("downloading") : t("download");
   }
 
   function applyLang(lang) {
@@ -1092,6 +1095,7 @@
     if (urls[0] !== state.lastCheckedUrl) {
       state.info = null;
       state.maxHeight = null;
+      buildQualityOptions();
       updateClipHint();
       setStatus(t("fetching"), "accent");
       clearTimeout(debounceTimer);
@@ -1127,6 +1131,7 @@
 
   function autoCheck(url, manual) {
     if (state.downloading) return Promise.resolve();
+    qualitySel.disabled = true;
     setStatus(t("fetching"), "accent");
     return fetchInfo(url).then(function (data) {
       state.lastCheckedUrl = url;
@@ -1160,6 +1165,9 @@
       }
     }).catch(function (e) {
       setStatus("خطأ: " + (e.message || t("failed")), "err");
+      buildQualityOptions();
+    }).then(function () {
+      if (!state.downloading) qualitySel.disabled = false;
     });
   }
 
@@ -1262,7 +1270,11 @@
   function setDownloadingUI(on) {
     state.downloading = on;
     updateDownloadBtnLabel();
-    downloadBtn.classList.toggle("danger", on);
+    downloadBtn.disabled = on;
+    if (cancelBtn) {
+      cancelBtn.classList.toggle("hidden", !on);
+      if (!on) resetCancelBtn();
+    }
     var dis = on;
     urlTa.disabled = dis;
     pasteBtn.disabled = dis;
@@ -1349,14 +1361,32 @@
     });
   }
 
-  downloadBtn.onclick = function () {
-    if (state.downloading) {
+  var cancelArmed = false;
+  var cancelArmTimer = null;
+  function resetCancelBtn() {
+    cancelArmed = false;
+    if (cancelArmTimer) { clearTimeout(cancelArmTimer); cancelArmTimer = null; }
+    if (cancelBtn) cancelBtn.textContent = t("cancel");
+  }
+  if (cancelBtn) {
+    cancelBtn.onclick = function () {
+      if (!state.downloading) return;
+      if (!cancelArmed) {
+        cancelArmed = true;
+        cancelBtn.textContent = t("cancel_arm");
+        cancelArmTimer = setTimeout(resetCancelBtn, 3000);
+        return;
+      }
+      resetCancelBtn();
       if (state.jobId) {
         setStatus(t("cancelling"), "accent");
         apiFetch("/api/download/jobs/" + state.jobId + "/cancel", { method: "POST" }).catch(function () { /* ignore */ });
       }
-      return;
-    }
+    };
+  }
+
+  downloadBtn.onclick = function () {
+    if (state.downloading) return;
     var raw = urlTa.value.trim();
     if (!raw) { setStatus(t("err_empty"), "err"); urlTa.focus(); return; }
     var urls = extractUrls(raw);
@@ -1364,6 +1394,7 @@
     var clip = validateClip();
     if (clip === "invalid") return;
 
+    var proceed = function () {
     var isAudio = audioOnlyChk.checked;
     var fallbackEl = document.querySelector('input[name="fallback"]:checked');
     var payload = {
@@ -1398,6 +1429,12 @@
       logLine("[خطأ] " + (e.message || ""), "err");
       setStatus(t("failed"), "err");
     });
+    };
+    if (urls.length === 1 && !audioOnlyChk.checked && state.lastCheckedUrl !== urls[0]) {
+      autoCheck(urls[0], false).then(proceed, proceed);
+    } else {
+      proceed();
+    }
   };
 
   urlTa.addEventListener("input", scheduleUrlChange);
