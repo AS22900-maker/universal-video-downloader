@@ -87,6 +87,23 @@
     font-weight:800; font-size:13.5px; box-shadow:0 8px 20px -8px rgba(5,150,105,.55); transition:.18s;
   }
   .nav-cta:hover{background:var(--green-dark); color:#fff}
+  .support-btn{
+    flex:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; height:40px; padding:0 16px; white-space:nowrap;
+    border-radius:10px; background:#fff; border:1.5px solid #fda4af; color:#be123c;
+    font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; transition:.18s;
+  }
+  .support-btn:hover{background:#fff1f2; border-color:#fb7185}
+  .modal{position:fixed; inset:0; z-index:200; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:18px}
+  .modal.hidden{display:none}
+  .modal-card{position:relative; background:#fff; border-radius:18px; max-width:480px; width:100%; padding:30px 28px 24px; box-shadow:0 30px 80px -20px rgba(15,23,42,.45)}
+  .modal-x{position:absolute; top:12px; inset-inline-end:14px; width:34px; height:34px; border:0; border-radius:10px; background:#f1f5f9; color:#475569; font-size:20px; line-height:1; cursor:pointer}
+  .modal-x:hover{background:#e2e8f0}
+  .modal-card h3{margin:0 0 12px; font-size:19px; color:#0f172a}
+  .modal-card p{margin:0 0 14px; font-size:14px; line-height:1.9; color:#334155}
+  .pay-btn{display:flex; width:100%; align-items:center; justify-content:center; gap:8px; height:46px; margin:0 0 10px; border-radius:12px; background:var(--green); color:#fff; font-weight:800; font-size:15px; text-decoration:none; border:0; cursor:pointer; font-family:inherit}
+  .pay-btn:hover{background:var(--green-dark)}
+  .pay-addr{direction:ltr; text-align:center; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; padding:10px; margin:0 0 8px; word-break:break-all; color:#334155}
+  .support-note{font-size:12.5px!important; color:#64748b!important; margin-top:14px!important}
 
   /* ===== الهيرو ===== */
   .hero{padding:clamp(40px,6vw,72px) 0 0; text-align:center}
@@ -383,6 +400,7 @@
       </div>
       <div class="nav-actions" dir="ltr">
         <button class="lang-btn" id="langBtn" type="button">English</button>
+        <button class="support-btn" id="supportBtn" type="button">♥ <span data-i18n="support_btn">ادعمنا</span></button>
         <a class="nav-cta" href="#tool">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg>
           <span data-i18n="nav_cta">حمّل الآن</span>
@@ -543,7 +561,15 @@
       </details>
       <details>
         <summary data-i18n="q5">هل هذا قانوني؟</summary>
-        <p data-i18n="a5">حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه (ملفاتك الخاصة، الأعمال المرخصة، والمحتوى الخالي من الحقوق)، واحترم شروط استخدام المواقع وقوانين حقوق النشر في بلدك.</p>
+        <p data-i18n="a5">الأداة تقنية محايدة كالمتصفح تماماً: لا نستضيف أي محتوى ولا نخزّنه، بل ينتقل الملف من مصدره إلى جهازك مباشرة بناءً على الرابط الذي تلصقه أنت. قانونية التحميل تعتمد على حقك في المحتوى: حمّل فقط ما تملكه، أو الأعمال المرخّصة وحرة الحقوق (Creative Commons)، أو ما لديك إذن صريح بحفظه، واحترم دائماً شروط استخدام المواقع وقوانين حقوق النشر في بلدك. أنت وحدك مسؤول عن استخدامك للخدمة.</p>
+      </details>
+      <details>
+        <summary data-i18n="q6">هل الأداة نفسها مخالفة للقانون؟</summary>
+        <p data-i18n="a6">لا. أدوات التحميل برامج مشروعة ومنتشرة عالمياً، وأشهرها yt-dlp مفتوح المصدر. في أمريكا أقرّت المحكمة العليا مبدأ «الاستخدام المنزلي العادل» للتقنيات مزدوجة الاستخدام منذ قضية Betamax عام 1984، ويحمي قانون DMCA مقدّمي الخدمات الملتزمين بسياسات الإشعار والإزالة (§512)، بينما تحظر المادة §1201 التحايل على أنظمة الحماية التقنية DRM — وهذه الخدمة لا تكسر أي حماية من هذا النوع. في أوروبا يخضع الأمر لتوجيه حقوق النشر (DSM) واستثناءات النسخ الشخصي التي تختلف من دولة لأخرى. هذه معلومات عامة فقط وليست استشارة قانونية.</p>
+      </details>
+      <details>
+        <summary data-i18n="q7">ماذا عن حقوق أصحاب المحتوى؟</summary>
+        <p data-i18n="a7">نحترم حقوق النشر احتراماً كاملاً: لا نرفع أي ملفات ولا نحتفظ بها على خوادمنا، فالملف يمرّ عبر السيرفر لحظة الطلب فقط ثم يُحذف فور اكتمال التحميل. وإذا كنت صاحب حقوق وترى أن استخدام خدمتنا ينتهك حقوقك، تواصل معنا وسنراجع الحالة فوراً وفق إجراءات الإشعار والإزالة (DMCA §512).</p>
       </details>
     </div>
   </section>
@@ -593,6 +619,16 @@
   </div>
 </footer>
 
+<div class="modal hidden" id="supportModal">
+  <div class="modal-card" role="dialog" aria-modal="true">
+    <button class="modal-x" id="supportClose" type="button" aria-label="Close">×</button>
+    <h3 data-i18n="support_h">ادعم استمرارية الخدمة</h3>
+    <p data-i18n="support_p">هذا المحمّل مجاني بالكامل، ولا نفرض أي رسوم على مستخدمينا. إذا وجدت الخدمة مفيدة، فمساهمتك — مهما صغرت — تذهب مباشرة لترقية السيرفرات ورفع سرعة الإنترنت وجودة الخدمة للجميع، وتساعدنا على البقاء مجانيين دون إعلانات مزعجة. شكراً من القلب لدعمكم.</p>
+    <div id="supportMethods"></div>
+    <p class="support-note" data-i18n="support_note">الدعم اختياري بالكامل، والخدمة ستبقى مجانية للجميع بوجودكم أو بدون دعمكم.</p>
+  </div>
+</div>
+
 <script>
   // إعلانات HilltopAds — مناطق موقع Railway الرسمي 935960 (نُقلت من موقع النفق المؤقت 935612):
   // Popunder 7720649 + Banner 300x250‏ 7720657 + Banner 300x100‏ 7720673 + In-Page Push‏ 7720685 + Video Slider‏ 7720701 + Video VAST‏ 7720641
@@ -601,6 +637,49 @@
   var HILLTOP_BANNER_DESKTOP = { key: "", width: 300, height: 250, src: "https://agonizingenthusiasm.com/bjX.Vfs_ddGAla0KYWWXcS/ReBmb9/uBZBU/lwkxPjTVcE3xMsj/Ai2eNzTSc_tbNKzpc_ynMkDoYb2/MyQl" };
   var HILLTOP_BANNER_MOBILE = { key: "", width: 300, height: 100, src: "https://agonizingenthusiasm.com/bjXmVbshd.Gjlo0EYLWAcI/Uevmo9iuLZ-UYlBk/P-TDcO3/MjjyAg2fNKzvMUtdNPzfc/yPMYDIYH3ONKwE" };
   var HILLTOP_VIDEO_SLIDER_SRC = "https://agonizingenthusiasm.com/byX.VDs/drGIlw0JY-Wyco/peXm/9/uzZVUwl/kgPHThcd3JMqjsA/3GMdDpE/tPN_zRc/yCMsDCcWwpNfQl";
+  // وجهات الدعم — تُفعَّل تلقائياً عند تعبئة أي قيمة؛ الفارغ يُخفى.
+  var SUPPORT_CONFIG = { kofi: "", paypal: "", usdt_trc20: "" };
+  function renderSupportMethods() {
+    var box = document.getElementById("supportMethods");
+    if (!box) return;
+    box.innerHTML = "";
+    var cfg = SUPPORT_CONFIG, any = false;
+    function payLink(href, label) {
+      var a = document.createElement("a");
+      a.className = "pay-btn"; a.href = href; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = label; box.appendChild(a); any = true;
+    }
+    if (cfg.kofi) payLink(cfg.kofi, t("support_kofi"));
+    if (cfg.paypal) payLink(cfg.paypal, t("support_paypal"));
+    if (cfg.usdt_trc20) {
+      var addr = document.createElement("div");
+      addr.className = "pay-addr"; addr.textContent = cfg.usdt_trc20; box.appendChild(addr);
+      var cp = document.createElement("button");
+      cp.type = "button"; cp.className = "pay-btn"; cp.textContent = t("support_usdt") + " — " + t("support_copy");
+      cp.onclick = function () {
+        if (navigator.clipboard) navigator.clipboard.writeText(cfg.usdt_trc20);
+        cp.textContent = t("support_copied");
+      };
+      box.appendChild(cp); any = true;
+    }
+    if (!any) {
+      var p = document.createElement("p");
+      p.textContent = t("support_soon"); box.appendChild(p);
+    }
+  }
+  document.getElementById("supportBtn").addEventListener("click", function () {
+    renderSupportMethods();
+    document.getElementById("supportModal").classList.remove("hidden");
+  });
+  document.getElementById("supportClose").addEventListener("click", function () {
+    document.getElementById("supportModal").classList.add("hidden");
+  });
+  document.getElementById("supportModal").addEventListener("click", function (e) {
+    if (e.target === this) this.classList.add("hidden");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") document.getElementById("supportModal").classList.add("hidden");
+  });
   function loadAdScript(url, toBody) {
     if (!url) return;
     var s = document.createElement("script");
@@ -697,7 +776,11 @@
       q4: "هل يعمل الموقع على الجوال؟",
       a4: "نعم، بصفحة مصممة خصيصاً للجوال: أزرار لمس كبيرة وشريط تحميل ثابت أسفل الشاشة، بينما يعرض الكمبيوتر الشكل الكامل الأوسع بأقسامه.",
       q5: "هل هذا قانوني؟",
-      a5: "حمّل فقط المحتوى الذي تملكه أو لديك الحق في حفظه (ملفاتك الخاصة، الأعمال المرخصة، والمحتوى الخالي من الحقوق)، واحترم شروط استخدام المواقع وقوانين حقوق النشر في بلدك.",
+      a5: "الأداة تقنية محايدة كالمتصفح تماماً: لا نستضيف أي محتوى ولا نخزّنه، بل ينتقل الملف من مصدره إلى جهازك مباشرة بناءً على الرابط الذي تلصقه أنت. قانونية التحميل تعتمد على حقك في المحتوى: حمّل فقط ما تملكه، أو الأعمال المرخّصة وحرة الحقوق (Creative Commons)، أو ما لديك إذن صريح بحفظه، واحترم دائماً شروط استخدام المواقع وقوانين حقوق النشر في بلدك. أنت وحدك مسؤول عن استخدامك للخدمة.",
+      q6: "هل الأداة نفسها مخالفة للقانون؟",
+      a6: "لا. أدوات التحميل برامج مشروعة ومنتشرة عالمياً، وأشهرها yt-dlp مفتوح المصدر. في أمريكا أقرّت المحكمة العليا مبدأ «الاستخدام المنزلي العادل» للتقنيات مزدوجة الاستخدام منذ قضية Betamax عام 1984، ويحمي قانون DMCA مقدّمي الخدمات الملتزمين بسياسات الإشعار والإزالة (§512)، بينما تحظر المادة §1201 التحايل على أنظمة الحماية التقنية DRM — وهذه الخدمة لا تكسر أي حماية من هذا النوع. في أوروبا يخضع الأمر لتوجيه حقوق النشر (DSM) واستثناءات النسخ الشخصي التي تختلف من دولة لأخرى. هذه معلومات عامة فقط وليست استشارة قانونية.",
+      q7: "ماذا عن حقوق أصحاب المحتوى؟",
+      a7: "نحترم حقوق النشر احتراماً كاملاً: لا نرفع أي ملفات ولا نحتفظ بها على خوادمنا، فالملف يمرّ عبر السيرفر لحظة الطلب فقط ثم يُحذف فور اكتمال التحميل. وإذا كنت صاحب حقوق وترى أن استخدام خدمتنا ينتهك حقوقك، تواصل معنا وسنراجع الحالة فوراً وفق إجراءات الإشعار والإزالة (DMCA §512).",
       cta_h: "جاهز تحمّل أول فيديو؟",
       cta_p: "جرّب الآن مجاناً — الصق الرابط، اختر الجودة أو مقطع الاقتطاع، وسيبدأ التحميل في متصفحك بعد تجهيز الملف.",
       cta_btn: "ابدأ التحميل الآن",
@@ -718,6 +801,16 @@
       download: "بدء التحميل الآن",
       cancel: "إلغاء التحميل",
       cancel_arm: "متأكد؟ اضغط مرة أخرى للإلغاء",
+      support_btn: "ادعمنا",
+      support_h: "ادعم استمرارية الخدمة",
+      support_p: "هذا المحمّل مجاني بالكامل، ولا نفرض أي رسوم على مستخدمينا. إذا وجدت الخدمة مفيدة، فمساهمتك — مهما صغرت — تذهب مباشرة لترقية السيرفرات ورفع سرعة الإنترنت وجودة الخدمة للجميع، وتساعدنا على البقاء مجانيين دون إعلانات مزعجة. شكراً من القلب لدعمكم.",
+      support_note: "الدعم اختياري بالكامل، والخدمة ستبقى مجانية للجميع بوجودكم أو بدون دعمكم.",
+      support_soon: "طرق الدعم تُفعَّل قريباً — شكراً لاهتمامكم بالدعم.",
+      support_copy: "نسخ العنوان",
+      support_copied: "تم النسخ ✓",
+      support_kofi: "ادعمنا عبر Ko-fi",
+      support_paypal: "ادعمنا عبر PayPal",
+      support_usdt: "عملة USDT — شبكة TRC20",
       cancelling: "تم الإلغاء وجاري تنظيف الملفات المؤقتة...",
       cancelled: "تم إلغاء عملية التنزيل بنجاح",
       ready: "البرنامج جاهز للعمل",
@@ -795,7 +888,11 @@
       q4: "Does it work on mobile?",
       a4: "Yes, with a page designed specifically for mobile: large touch controls and a fixed bottom download bar, while desktop shows the full wider layout with its sections.",
       q5: "Is this legal?",
-      a5: "Only download content you own or have the right to save (your own files, licensed works, rights-free content), and respect sites' terms and your country's copyright law.",
+      a5: "The tool is neutral technology, just like a browser: we host and store no content at all — the file travels directly from its source to your device based on the link you paste. The legality of a download depends on your rights in the content: only download what you own, licensed or rights-free works (Creative Commons), or anything you have explicit permission to save, and always respect sites' terms and your country's copyright law. You alone are responsible for how you use the service.",
+      q6: "Is the tool itself illegal?",
+      a6: "No. Download tools are legitimate, widely used programs — the best known is the open-source yt-dlp. In the US, the Supreme Court recognized \"fair home use\" of dual-use technologies in the Betamax case (1984); the DMCA protects service providers who follow notice-and-takedown procedures (§512), while §1201 bans circumventing technical protection measures (DRM) — and this service breaks no such protection. In Europe, the DSM copyright directive and personal-copying exceptions vary by country. This is general information, not legal advice.",
+      q7: "What about content owners' rights?",
+      a7: "We fully respect copyright: we upload and keep no files on our servers — a file only passes through the server at request time and is deleted immediately after download. If you are a rights holder and believe our service is being used to infringe your rights, contact us and we will review the case promptly under DMCA §512 notice-and-takedown procedures.",
       cta_h: "Ready to download your first video?",
       cta_p: "Try it free now — paste a link, pick a quality or clip range, and the download starts in your browser once prepared.",
       cta_btn: "Start Downloading Now",
@@ -816,6 +913,16 @@
       download: "Start Download Now",
       cancel: "Cancel Download",
       cancel_arm: "Sure? Press again to cancel",
+      support_btn: "Support Us",
+      support_h: "Support This Service",
+      support_p: "This downloader is completely free, and we charge our users nothing. If you find the service useful, your contribution — however small — goes directly toward upgrading our servers, increasing internet speeds and improving quality for everyone, and helps us stay free without intrusive ads. Thank you from the bottom of our hearts for your support.",
+      support_note: "Support is entirely optional — the service stays free for everyone with or without it.",
+      support_soon: "Support methods are being enabled soon — thank you for wanting to support us.",
+      support_copy: "Copy Address",
+      support_copied: "Copied ✓",
+      support_kofi: "Support via Ko-fi",
+      support_paypal: "Support via PayPal",
+      support_usdt: "USDT — TRC20 network",
       cancelling: "Cancelled. Cleaning temporary files...",
       cancelled: "Download cancelled successfully",
       ready: "Program Ready",
@@ -1018,6 +1125,10 @@
       var has = list.some(function (q) { return q.h === pref; });
       qualitySel.value = String(has ? pref : list[0].h);
     }
+    // الجودة مقفلة حتى تصل بيانات حقيقية: لا رابط مُحلَّل بعد لفيديو
+    // مفرد = لا اختيار وهمي (مثل 4K لفيديو آخره 480). وضع الصوت وحالات
+    // القوائم/الروابط المتعددة غير مقيدة بهذا القفل.
+    qualitySel.disabled = state.downloading || (!audioOnlyChk.checked && !state.info && !state.isMulti);
   }
 
   function updateBatchUi() {
@@ -1166,8 +1277,6 @@
     }).catch(function (e) {
       setStatus("خطأ: " + (e.message || t("failed")), "err");
       buildQualityOptions();
-    }).then(function () {
-      if (!state.downloading) qualitySel.disabled = false;
     });
   }
 
