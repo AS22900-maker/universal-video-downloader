@@ -352,6 +352,35 @@ def _get_aria2c_exe():
     return None
 
 
+_COOKIE_FILE = None
+_COOKIE_HASH = None
+
+
+def _cookie_file():
+    """Optional server-side YouTube cookies (netscape format) from env.
+
+    Set YOUTUBE_COOKIES to the cookies.txt content (e.g. in Railway env
+    vars). Returns a temp file path, or None when unset/invalid.
+    """
+    global _COOKIE_FILE, _COOKIE_HASH
+    import os as _os
+    raw = _os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if not raw:
+        return None
+    import hashlib as _hashlib
+    digest = _hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
+    if _COOKIE_FILE and _COOKIE_HASH == digest:
+        return _COOKIE_FILE
+    try:
+        path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
+        path.write_text(raw, encoding="utf-8")
+        _COOKIE_FILE = str(path)
+        _COOKIE_HASH = digest
+        return _COOKIE_FILE
+    except Exception:
+        return None
+
+
 def _ydl_opts(extra=None):
     opts = {
         "quiet": True,
@@ -360,12 +389,19 @@ def _ydl_opts(extra=None):
         "retries": 3,
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
-        # YouTube blocks web/web_creator clients from datacenter IPs
-        # ("Sign in to confirm you're not a bot") with a hard error.
-        # android_vr avoids the bot wall without cookies (formats capped
-        # at 360p). Other sites ignore this setting.
-        "extractor_args": {"youtube": {"player_client": ["android_vr"]}},
     }
+    # YouTube blocks cookie-less web/web_creator/android_vr/visionos
+    # clients from datacenter IPs ("Sign in to confirm you're not a bot").
+    # web_embedded works around the sign-in request; combined with the
+    # bgutil PO-token server (started in Docker CMD) it returns real
+    # formats (up to 1080p) without cookies. With server cookies
+    # (YOUTUBE_COOKIES env) the default clients give full quality instead.
+    # Other sites ignore both settings.
+    cookie_file = _cookie_file()
+    if cookie_file:
+        opts["cookiefile"] = cookie_file
+    else:
+        opts["extractor_args"] = {"youtube": {"player_client": ["web_embedded"]}}
     if extra:
         opts.update(extra)
     return opts
