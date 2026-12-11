@@ -593,12 +593,13 @@
 </footer>
 
 <script>
-  // إعلانات HilltopAds — مناطق حقيقية منشأة في لوحة Hilltop (تحقق عبر دومين النفق المؤقت، والمناطق تعمل بمفاتيحها على أي دومين منشور):
-  // Popunder 7714217 + Banner 300x250‏ 7714225 + Banner 300x100‏ 7714249 + In-Page Push‏ 7714269 (بديل Social Bar في Hilltop)
-  var HILLTOP_POPUNDER_SRC = "https://smugtone.com/c.D/9O6jbD2g5OlVSPWXQr9lNbzhcYxNN_DKIZxyNHyA0T3RNXzoEF0SM/jqIjxk";
-  var HILLTOP_INPAGEPUSH_SRC = "https://agonizingenthusiasm.com/bFX.VEs/dnGWle0dYxWncD/weimA9pu/Z/UWlpk/PrT/cO3YMGT_Q/yLNkjBkEtpN/zuctx/N/DlI/3-Mwwd";
-  var HILLTOP_BANNER_DESKTOP = { key: "", width: 300, height: 250, src: "https://agonizingenthusiasm.com/b/XGVqsAd.GqlR0CYrW/cY/qe_mX9RunZ/Ublzk/PaTbc/3/MgTaQayFM/jhUrtkNhzUc/xTNjDKIxyLOwQj" };
-  var HILLTOP_BANNER_MOBILE = { key: "", width: 300, height: 100, src: "https://agonizingenthusiasm.com/bLXXVts.dqGmls0EYYW-cs/Uetm/9muKZfUIlckfPATncT3kMZToQIyMNRDykqtVNkzXcNxQNADgIZ1nMnwZ" };
+  // إعلانات HilltopAds — مناطق موقع Railway الرسمي 935960 (نُقلت من موقع النفق المؤقت 935612):
+  // Popunder 7720649 + Banner 300x250‏ 7720657 + Banner 300x100‏ 7720673 + In-Page Push‏ 7720685 + Video Slider‏ 7720701 + Video VAST‏ 7720641
+  var HILLTOP_POPUNDER_SRC = "https://smugtone.com/crDs9H6.bZ2Q5-lwSiWxQ/9NNbzwctybM/DoYX0LOTS/0/3aNIzMIpw/NAjOUuzb";
+  var HILLTOP_INPAGEPUSH_SRC = "https://agonizingenthusiasm.com/b_XTVhszd.G/lW0pYIWHcH/Qe/mZ9/ujZQU/l/kzPTTmc/3/MpjFAc2rOwD/Uft_NmzxcmynMEDaYE4DO/QQ";
+  var HILLTOP_BANNER_DESKTOP = { key: "", width: 300, height: 250, src: "https://agonizingenthusiasm.com/bjX.Vfs_ddGAla0KYWWXcS/ReBmb9/uBZBU/lwkxPjTVcE3xMsj/Ai2eNzTSc_tbNKzpc_ynMkDoYb2/MyQl" };
+  var HILLTOP_BANNER_MOBILE = { key: "", width: 300, height: 100, src: "https://agonizingenthusiasm.com/bjXmVbshd.Gjlo0EYLWAcI/Uevmo9iuLZ-UYlBk/P-TDcO3/MjjyAg2fNKzvMUtdNPzfc/yPMYDIYH3ONKwE" };
+  var HILLTOP_VIDEO_SLIDER_SRC = "https://agonizingenthusiasm.com/byX.VDs/drGIlw0JY-Wyco/peXm/9/uzZVUwl/kgPHThcd3JMqjsA/3GMdDpE/tPN_zRc/yCMsDCcWwpNfQl";
   function loadAdScript(url, toBody) {
     if (!url) return;
     var s = document.createElement("script");
@@ -630,6 +631,9 @@
     if (popunderFired) return;
     popunderFired = true;
     loadAdScript(HILLTOP_POPUNDER_SRC, false);
+    // إعلان فيديو (سلايدر) أثناء جلب الملف للزائر — يُحمَّل مرة واحدة عند
+    // أول تحميل فقط، ويظهر للمستخدم طوال فترة الانتظار والتحميل.
+    loadAdScript(HILLTOP_VIDEO_SLIDER_SRC, true);
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
   if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
