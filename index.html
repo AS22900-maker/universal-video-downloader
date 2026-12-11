@@ -638,7 +638,7 @@
   var HILLTOP_BANNER_MOBILE = { key: "", width: 300, height: 100, src: "https://agonizingenthusiasm.com/bjXmVbshd.Gjlo0EYLWAcI/Uevmo9iuLZ-UYlBk/P-TDcO3/MjjyAg2fNKzvMUtdNPzfc/yPMYDIYH3ONKwE" };
   var HILLTOP_VIDEO_SLIDER_SRC = "https://agonizingenthusiasm.com/byX.VDs/drGIlw0JY-Wyco/peXm/9/uzZVUwl/kgPHThcd3JMqjsA/3GMdDpE/tPN_zRc/yCMsDCcWwpNfQl";
   // وجهات الدعم — تُفعَّل تلقائياً عند تعبئة أي قيمة؛ الفارغ يُخفى.
-  var SUPPORT_CONFIG = { kofi: "https://ko-fi.com/univer", paypal: "", usdt_trc20: "" };
+  var SUPPORT_CONFIG = { nowpayments: "https://nowpayments.io/donation/uvdownloader", kofi: "https://ko-fi.com/univer", paypal: "", usdt_trc20: "" };
   function renderSupportMethods() {
     var box = document.getElementById("supportMethods");
     if (!box) return;
@@ -649,6 +649,7 @@
       a.className = "pay-btn"; a.href = href; a.target = "_blank"; a.rel = "noopener";
       a.textContent = label; box.appendChild(a); any = true;
     }
+    if (cfg.nowpayments) payLink(cfg.nowpayments, t("support_nowpayments"));
     if (cfg.kofi) payLink(cfg.kofi, t("support_kofi"));
     if (cfg.paypal) payLink(cfg.paypal, t("support_paypal"));
     if (cfg.usdt_trc20) {
@@ -808,6 +809,7 @@
       support_soon: "طرق الدعم تُفعَّل قريباً — شكراً لاهتمامكم بالدعم.",
       support_copy: "نسخ العنوان",
       support_copied: "تم النسخ ✓",
+      support_nowpayments: "ادعمنا عبر NOWPayments (بطاقة أو كريبتو)",
       support_kofi: "ادعمنا عبر Ko-fi",
       support_paypal: "ادعمنا عبر PayPal",
       support_usdt: "عملة USDT — شبكة TRC20",
@@ -920,6 +922,7 @@
       support_soon: "Support methods are being enabled soon — thank you for wanting to support us.",
       support_copy: "Copy Address",
       support_copied: "Copied ✓",
+      support_nowpayments: "Support via NOWPayments (Card or Crypto)",
       support_kofi: "Support via Ko-fi",
       support_paypal: "Support via PayPal",
       support_usdt: "USDT — TRC20 network",
