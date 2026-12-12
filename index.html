@@ -104,6 +104,9 @@
   .pay-btn:hover{background:var(--green-dark)}
   .pay-addr{direction:ltr; text-align:center; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; padding:10px; margin:0 0 8px; word-break:break-all; color:#334155}
   .support-note{font-size:12.5px!important; color:#64748b!important; margin-top:14px!important}
+  #videoAdWrap{margin:12px 0 0;border-radius:12px;overflow:hidden;background:#000}
+  #videoAdWrap video{width:100%;max-height:190px;display:block}
+  #videoAdWrap.hidden{display:none}
 
   /* ===== الهيرو ===== */
   .hero{padding:clamp(40px,6vw,72px) 0 0; text-align:center}
@@ -462,6 +465,7 @@
         <span class="hint" data-i18n="hint_browser">يُحفظ الملف في مجلد تنزيلات متصفحك</span>
       </div>
 
+      <div id="videoAdWrap" class="hidden"><div id="videoAdSlot"><video id="adVideo" muted playsinline></video></div></div>
       <div class="progress-wrap hidden" id="progressWrap"><div class="progress-fill" id="progressFill"></div></div>
       <div class="status" id="statusLine" role="status" aria-live="polite">البرنامج جاهز للعمل</div>
       <div class="logbox" id="logBox" aria-live="polite"></div>
@@ -706,34 +710,69 @@
     slot.appendChild(inv);
   }
   // البوب أندر والفيديو لا يُحمَّلان عند فتح الصفحة — يُفعَّلان مع كل ضغطة
-  // تحميل (نسخ جديدة)، لأن المستخدمين الثقيلين يستهلكون موارد السيرفر
-  // فتظهر الإعلانات مع كل تحميل.
-  var adCloseSetupDone = false;
+  // تحميل، لأن المستخدمين الثقيلين يستهلكون موارد السيرفر فتظهر الإعلانات
+  // مع كل تحميل. الفيديو عبر مشغّل IMA خاص بنا يطلب إعلان VAST جديداً
+  // مع كل تحميل (ودجت السلايدر الجاهز يظهر مرة واحدة/جلسة بحدّ خوادمهم).
+  var HILLTOP_VAST_TAG = "https://smugtone.com/dom.FazjdGGzNGvmZdG/UE/UemmZ9/ukZ/UvlskmP-T/cl3SMZjlAs2lN-DGECt/NHzsc/yYMIDPYy0ENcQe";
+  var imaLoading = null, imaManager = null, imaContainer = null;
+  function stopVideoAd() {
+    try {
+      var wrap = document.getElementById("videoAdWrap");
+      if (wrap) wrap.classList.add("hidden");
+      if (imaManager) { try { imaManager.destroy(); } catch (e) {} imaManager = null; }
+      if (imaContainer) { try { imaContainer.destroy(); } catch (e) {} imaContainer = null; }
+    } catch (e) { /* ignore */ }
+  }
+  function startVideoAd() {
+    try {
+      var wrap = document.getElementById("videoAdWrap");
+      var vid = document.getElementById("adVideo");
+      if (!wrap || !vid) return;
+      var run = function () {
+        try {
+          if (!window.google || !google.ima) return;
+          stopVideoAd();
+          imaContainer = new google.ima.AdDisplayContainer(document.getElementById("videoAdSlot"), vid);
+          imaContainer.initialize();
+          var loader = new google.ima.AdsLoader(imaContainer);
+          loader.addEventListener(google.ima.AdErrorEvent.Type.AD_ERROR, function () { wrap.classList.add("hidden"); });
+          loader.addEventListener(google.ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED, function (e) {
+            try {
+              imaManager = e.getAdsManager(vid);
+              imaManager.addEventListener(google.ima.AdEvent.Type.CONTENT_PAUSE_REQUESTED, function () { wrap.classList.remove("hidden"); });
+              imaManager.addEventListener(google.ima.AdEvent.Type.CONTENT_RESUME_REQUESTED, function () { wrap.classList.add("hidden"); });
+              imaManager.addEventListener(google.ima.AdEvent.Type.ALL_ADS_COMPLETED, function () { wrap.classList.add("hidden"); });
+              imaManager.addEventListener(google.ima.AdEvent.Type.AD_ERROR, function () { wrap.classList.add("hidden"); });
+              imaManager.init(vid.clientWidth || 480, vid.clientHeight || 270, google.ima.ViewMode.NORMAL);
+              imaManager.start();
+            } catch (err) { wrap.classList.add("hidden"); }
+          });
+          var request = new google.ima.AdsRequest();
+          request.adTagUrl = HILLTOP_VAST_TAG;
+          request.setAdWillAutoPlay(true);
+          loader.requestAds(request);
+        } catch (e) { /* ignore */ }
+      };
+      if (window.google && google.ima) { run(); return; }
+      if (imaLoading) { imaLoading.push(run); return; }
+      imaLoading = [run];
+      var s = document.createElement("script");
+      s.src = "https://imasdk.googleapis.com/js/sdkloader/ima3.js";
+      s.async = true;
+      s.onload = function () { var cbs = imaLoading || []; imaLoading = null; cbs.forEach(function (f) { try { f(); } catch (e) {} }); };
+      s.onerror = function () { imaLoading = null; };
+      document.head.appendChild(s);
+    } catch (e) { /* ignore — التحميل لا يتوقف بسبب الإعلان أبداً */ }
+  }
   function armPopunderOnDownload() {
     // Popunder: احذف نسخة السكربت السابقة ثم حمّل نسخة جديدة لهذه الضغطة.
     document.querySelectorAll('script[src*="smugtone.com/crDs9H6"]').forEach(function (s) { s.remove(); });
     loadAdScript(HILLTOP_POPUNDER_SRC, false);
-    // Video slider: نظّف الودجت والسكربت القديمين ثم حمّل من جديد ليظهر
-    // الفيديو مع كل تحميل (لا يختفي بعد أول مرة).
+    // نظّف ودجت السلايدر القديم إن وُجد (أُبقي إزالته من الصفحة).
     document.querySelectorAll('script[src*="byX.VDs"]').forEach(function (s) { s.remove(); });
     document.querySelectorAll('[class*="rmp-"], [class*="▶"]').forEach(function (el) { if (el.parentNode) el.remove(); });
-    // زر إغلاق الفيديو (▶__close) يُخفى باستمرار ليبقى الفيديو ظاهراً
-    // طوال مدة التحميل، مع مراقبة DOM لإعادة الإخفاء عند كل تحديث للإعلان.
-    if (!adCloseSetupDone) {
-      adCloseSetupDone = true;
-      try {
-        var adStyle = document.createElement("style");
-        adStyle.textContent = '[class~="▶__close"]{display:none!important}';
-        document.head.appendChild(adStyle);
-        var hideAdClose = function () {
-          document.querySelectorAll('[class~="▶__close"]').forEach(function (el) { el.style.display = "none"; });
-        };
-        hideAdClose();
-        new MutationObserver(hideAdClose).observe(document.documentElement, { childList: true, subtree: true });
-        setInterval(hideAdClose, 500);
-      } catch (e) { /* ignore */ }
-    }
-    loadAdScript(HILLTOP_VIDEO_SLIDER_SRC, true);
+    // إعلان فيديو جديد مع كل تحميل عبر IMA+VAST.
+    startVideoAd();
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
   if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
@@ -1417,6 +1456,7 @@
       progressFill.classList.add("indet");
       progressFill.style.width = "";
     } else {
+      if (typeof stopVideoAd === "function") stopVideoAd();
       progressWrap.classList.add("hidden");
       progressFill.classList.remove("indet");
       progressFill.style.width = "0";
