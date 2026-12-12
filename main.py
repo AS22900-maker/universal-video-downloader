@@ -372,6 +372,8 @@ def _cookie_file():
     global _COOKIE_FILE, _COOKIE_HASH
     import os as _os
     raw = _os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if "\\n" in raw and "\n" not in raw:
+        raw = raw.replace("\\n", "\n")
     if not raw:
         return None
     import hashlib as _hashlib
@@ -395,62 +397,6 @@ def _is_bot_error(exc):
     s = str(exc)
     return ("Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
             or "new_player_ytcfg" in s)
-
-
-_WARP_LOCK = threading.Lock()
-
-
-def _rotate_warp():
-    """Regenerate the Cloudflare WARP identity (new egress IP) and restart
-    wireproxy. Returns True when the tunnel verifies warp=on afterwards."""
-    import os as _os
-    import signal as _signal
-    if _os.environ.get("WARP_OK") != "1":
-        return False
-    with _WARP_LOCK:
-        try:
-            pidf = "/tmp/wireproxy.pid"
-            try:
-                _pid = int(open(pidf, encoding="utf-8").read().strip())
-                _os.kill(_pid, _signal.SIGTERM)
-                time.sleep(1)
-            except Exception:
-                pass
-            warpdir = Path("/app/warp")
-            warpdir.mkdir(parents=True, exist_ok=True)
-            for _nm in ("wgcf-account.toml", "wgcf-profile.conf"):
-                try:
-                    (warpdir / _nm).unlink()
-                except Exception:
-                    pass
-            _r = subprocess.run(["wgcf", "register", "--accept-tos"], cwd=str(warpdir),
-                                capture_output=True, text=True, timeout=90)
-            if _r.returncode != 0:
-                subprocess.run(["wgcf", "register"], cwd=str(warpdir), input="y\n",
-                               capture_output=True, text=True, timeout=90)
-            subprocess.run(["wgcf", "generate"], cwd=str(warpdir),
-                           capture_output=True, text=True, timeout=60)
-            prof = warpdir / "wgcf-profile.conf"
-            if not prof.exists():
-                return False
-            _txt = prof.read_text(encoding="utf-8", errors="ignore")
-            if "[Socks5]" not in _txt:
-                prof.write_text(_txt.rstrip() + "\n\n[Socks5]\nBindAddress = 127.0.0.1:1080\n", encoding="utf-8")
-            _logf = open("/tmp/wireproxy.log", "ab")
-            _proc = subprocess.Popen(["wireproxy", "-c", str(prof)], cwd=str(warpdir),
-                                     stdout=_logf, stderr=_logf, start_new_session=True)
-            try:
-                open(pidf, "w", encoding="utf-8").write(str(_proc.pid))
-            except Exception:
-                pass
-            time.sleep(3)
-            _chk = subprocess.run(
-                ["curl", "-fsS", "-m", "15", "--socks5", "127.0.0.1:1080",
-                 "https://www.cloudflare.com/cdn-cgi/trace"],
-                capture_output=True, text=True, timeout=30)
-            return "warp=on" in (_chk.stdout or "")
-        except Exception:
-            return False
 
 
 def _ydl_opts(extra=None, clients=None):
@@ -491,22 +437,11 @@ def _ydl_opts(extra=None, clients=None):
             opts["cookiefile"] = str(Path(tempfile.gettempdir()) / "yt_visitor_cookies.txt")
         except Exception:
             pass
-        try:
-            import os as _os3
-            if _os3.environ.get("WARP_OK") == "1":
-                # Route ALL yt-dlp traffic (innertube + media) through the
-                # local WARP SOCKS5 tunnel: googlevideo URLs are bound to
-                # the extraction egress IP, so both stages must share it.
-                opts["proxy"] = "socks5://127.0.0.1:1080"
-        except Exception:
-            pass
+
     # Optional generic egress proxy (http(s)/socks5 URL with credentials,
     # e.g. "socks5://user:pass@host:port"). YouTube bot-walls datacenter
-    # IPs per-link regardless of player client; WARP does not work on
-    # Railway (userspace tunnel never verifies there) and IPv6 egress is
-    # flagged too — a clean proxy IP or YOUTUBE_COOKIES (above) are the
-    # two routes that actually clear the wall. WARP's socks5 (set above
-    # when verified) takes precedence because it is health-checked.
+    # IPs per-link regardless of player client — a clean proxy IP or
+    # YOUTUBE_COOKIES (above) are the two routes that clear the wall.
     _proxy = os.environ.get("YT_PROXY", "").strip()
     if _proxy and "proxy" not in opts:
         opts["proxy"] = _proxy
@@ -683,13 +618,7 @@ def _extract_info_sync(url: str):
     hit = _INFO_CACHE.get(key)
     if hit and time.time() - hit[0] < _INFO_CACHE_TTL:
         return hit[1]
-    try:
-        data = _extract_info_sync_raw(url)
-    except Exception as _ex:
-        if _is_bot_error(_ex) and _rotate_warp():
-            data = _extract_info_sync_raw(url)
-        else:
-            raise
+    data = _extract_info_sync_raw(url)
     if len(_INFO_CACHE) > 500:
         _INFO_CACHE.clear()
     _INFO_CACHE[key] = (time.time(), data)
@@ -1576,9 +1505,8 @@ def _job_worker(job_id):
             out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
             # Attempts cycle player clients on bot-wall errors (visionos ->
             # android_vr -> ios -> web); other errors get one batch retry.
-            attempts = len(_YT_CLIENT_SETS) * 2
+            attempts = len(_YT_CLIENT_SETS)
             _generic_retry_used = False
-            _warp_rotated = False
             for attempt in range(attempts):
                 try:
                     got = _download_one_item(job, cfg, item_url, out_dir, item_info)
@@ -1599,14 +1527,6 @@ def _job_worker(job_id):
                                 if _set == _cur and _i + 1 < len(_YT_CLIENT_SETS):
                                     _nxt = _YT_CLIENT_SETS[_i + 1]
                                     break
-                        if _nxt is None and not _warp_rotated and attempt < attempts - 1 and _rotate_warp():
-                            _warp_rotated = True
-                            cfg["_clients"] = _YT_CLIENT_SETS[0]
-                            _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] تدوير هوية WARP (عنوان خروج جديد) — إعادة المحاولة من العميل الأول")
-                            time.sleep(3)
-                            if job.get("cancel"):
-                                raise DownloadCancelled("USER_CANCELLED")
-                            continue
                         if _nxt is not None and attempt < attempts - 1:
                             cfg["_clients"] = _nxt
                             _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] جدار حماية يوتيوب على العميل الحالي — إعادة المحاولة بعميل تشغيل بديل ({_nxt[0]})")
@@ -1843,35 +1763,6 @@ def health():
         "aria2": _aria2c_available(),
         "disk_free_mb": disk_free_mb,
     }
-
-
-@app.get("/debug-pot")
-def debug_pot(video_id: str = "dQw4w9WgXcQ", client: str = "ios"):
-    """Diagnostic: extract with one client + capture warnings (PO health)."""
-    msgs = []
-
-    class _Cap:
-        def debug(self, m):
-            msgs.append(("debug", str(m)))
-
-        def info(self, m):
-            msgs.append(("info", str(m)))
-
-        def warning(self, m):
-            msgs.append(("warning", str(m)))
-
-        def error(self, m):
-            msgs.append(("error", str(m)))
-
-    opts = _ydl_opts({"quiet": False, "no_warnings": False, "logger": _Cap()}, clients=[client])
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-        warn = [m for lv, m in msgs if lv in ("warning", "error")][:25]
-        return {"ok": True, "client": client, "formats": len((info or {}).get("formats") or []), "warnings": warn}
-    except Exception as e:
-        warn = [m for lv, m in msgs if lv in ("warning", "error")][:25]
-        return {"ok": False, "client": client, "error": str(e)[:300], "warnings": warn}
 
 
 @app.post("/api/info")
