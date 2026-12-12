@@ -382,7 +382,15 @@ def _cookie_file():
         return None
 
 
-def _ydl_opts(extra=None):
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["web"]]
+
+
+def _is_bot_error(exc):
+    s = str(exc)
+    return "Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
+
+
+def _ydl_opts(extra=None, clients=None):
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -393,19 +401,19 @@ def _ydl_opts(extra=None):
     }
     # Anonymous (no-cookies) YouTube extraction from datacenter IPs hits
     # intermittent "Sign in to confirm you're not a bot" walls that vary
-    # per client/request. yt-dlp already falls through to the next client
-    # when one errors (ExtractorError -> continue), so request several
-    # PO-token-capable clients ordered by reliability: visionos first
-    # (full formats incl. dubbed + 2160p), then android_vr/ios (their
-    # player PO tokens come from the bgutil server started in the Docker
-    # CMD), then web last. tv_samsung is deliberately excluded (its error
+    # per client/request. Default is visionos alone (full formats incl.
+    # dubbed + 2160p, minimal requests). Callers that catch a bot error
+    # pass clients= the next set from _YT_CLIENT_SETS (android_vr/ios/web,
+    # whose PO tokens come from the bgutil server in the Docker CMD) —
+    # fallback only engages on failure, so the success path costs the
+    # same as before. tv_samsung is deliberately excluded (its error
     # responses poison the merged result). With YOUTUBE_COOKIES env set,
     # authenticated defaults are used instead. Other sites ignore this.
     cookie_file = _cookie_file()
     if cookie_file:
         opts["cookiefile"] = cookie_file
     else:
-        opts["extractor_args"] = {"youtube": {"player_client": ["visionos", "android_vr", "ios", "web"]}}
+        opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
     if extra:
         opts.update(extra)
     return opts
@@ -441,8 +449,22 @@ def _check_direct_media(info):
 def _extract_info_sync(url: str):
     # extract_flat=in_playlist (same as desktop analysis): playlist entries
     # come back lightweight, single videos still get full formats.
-    with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
-        info = ydl.extract_info(url, download=False)
+    # On a bot-wall error, cycle to the next player client and retry —
+    # the wall is intermittent per client/request, so this recovers most
+    # failures without a redeploy.
+    info = None
+    _last_ex = None
+    for _clients in _YT_CLIENT_SETS:
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=_clients)) as ydl:
+                info = ydl.extract_info(url, download=False)
+            break
+        except Exception as _ex:
+            _last_ex = _ex
+            if not _is_bot_error(_ex):
+                raise
+    else:
+        raise _last_ex
     if not info:
         raise ValueError("Could not read this link. Check the URL and try again.")
     _check_direct_media(info)
@@ -893,7 +915,7 @@ def _download_separate(job, url, directory, fmt, fmt_sort=None):
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
         "format": fmt,
-    })
+    }, clients=(job.get("cfg") or {}).get("_clients"))
     if fmt_sort:
         opts["format_sort"] = fmt_sort
     before = _walk_files(directory)
@@ -1014,7 +1036,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
             duration = int(round(float(info["duration"])))
     else:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"))) as ydl:
                 info = ydl.extract_info(url, download=False) or {}
             if info.get("duration"):
                 duration = int(round(float(info["duration"])))
@@ -1058,7 +1080,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         "merge_output_format": "mp4/mkv" if not is_audio else None,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
-    })
+    }, clients=cfg.get("_clients"))
     if fmt_sort:
         opts["format_sort"] = fmt_sort
 
@@ -1332,7 +1354,7 @@ def _job_worker(job_id):
                 raise DownloadCancelled("USER_CANCELLED")
             pl_info = None
             try:
-                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"))) as ydl:
                     pl_info = ydl.extract_info(u, download=False) or {}
             except Exception:
                 pl_info = None
@@ -1374,7 +1396,10 @@ def _job_worker(job_id):
                 job["progress"]["total_items"] = len(queue)
             _job_log(job, f"[{idx}/{len(queue)}] جاري المعالجة: {item_url[:70]}")
             out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
-            attempts = 2 if cfg["_batch"] else 1
+            # Attempts cycle player clients on bot-wall errors (visionos ->
+            # android_vr -> ios -> web); other errors get one batch retry.
+            attempts = len(_YT_CLIENT_SETS)
+            _generic_retry_used = False
             for attempt in range(attempts):
                 try:
                     got = _download_one_item(job, cfg, item_url, out_dir, item_info)
@@ -1385,9 +1410,25 @@ def _job_worker(job_id):
                 except Exception as item_ex:
                     if job.get("cancel"):
                         raise DownloadCancelled("USER_CANCELLED")
-                    _err_s = str(item_ex)
-                    _bot_err = ("Sign in to confirm" in _err_s or "not a bot" in _err_s or "confirm you" in _err_s)
-                    if attempt < attempts - 1 and not _bot_err:
+                    if _is_bot_error(item_ex):
+                        _cur = cfg.get("_clients")
+                        _nxt = None
+                        if _cur is None:
+                            _nxt = _YT_CLIENT_SETS[1]
+                        else:
+                            for _i, _set in enumerate(_YT_CLIENT_SETS):
+                                if _set == _cur and _i + 1 < len(_YT_CLIENT_SETS):
+                                    _nxt = _YT_CLIENT_SETS[_i + 1]
+                                    break
+                        if _nxt is not None and attempt < attempts - 1:
+                            cfg["_clients"] = _nxt
+                            _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] جدار حماية يوتيوب على العميل الحالي — إعادة المحاولة بعميل تشغيل بديل ({_nxt[0]})")
+                            time.sleep(3)
+                            if job.get("cancel"):
+                                raise DownloadCancelled("USER_CANCELLED")
+                            continue
+                    elif cfg["_batch"] and not _generic_retry_used and attempt < attempts - 1:
+                        _generic_retry_used = True
                         _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] إعادة المحاولة بعد خطأ عابر: {str(item_ex)[:160]}")
                         time.sleep(3)
                         if job.get("cancel"):
@@ -1397,6 +1438,7 @@ def _job_worker(job_id):
                     _job_log(job, f"[{idx}/{len(queue)}] [خطأ] {str(item_ex)[:220]}")
                     if not cfg["_batch"]:
                         raise
+                    break
 
         if not files:
             raise ValueError(f"فشل تحميل جميع العناصر ({failed} عناصر)")
