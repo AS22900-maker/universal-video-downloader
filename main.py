@@ -454,7 +454,7 @@ def _check_direct_media(info):
             )
 
 
-def _extract_info_sync(url: str):
+def _extract_info_sync_raw(url: str):
     # extract_flat=in_playlist (same as desktop analysis): playlist entries
     # come back lightweight, single videos still get full formats.
     # On a bot-wall error, cycle to the next player client and retry —
@@ -581,6 +581,25 @@ def _extract_info_sync(url: str):
         "available_heights": sorted(by_height.keys(), reverse=True),
         "audio_languages": audio_languages,
     }
+
+
+# Short-TTL cache for analysis results: repeat checks of the same link
+# (page reopens, refreshes) reuse the first extraction instead of hitting
+# YouTube again — every avoided extraction extends the egress IP's life.
+_INFO_CACHE = {}
+_INFO_CACHE_TTL = 600
+
+
+def _extract_info_sync(url: str):
+    key = (url or "").strip()
+    hit = _INFO_CACHE.get(key)
+    if hit and time.time() - hit[0] < _INFO_CACHE_TTL:
+        return hit[1]
+    data = _extract_info_sync_raw(url)
+    if len(_INFO_CACHE) > 500:
+        _INFO_CACHE.clear()
+    _INFO_CACHE[key] = (time.time(), data)
+    return data
 
 
 def _is_safe_format_id(value: str) -> bool:
