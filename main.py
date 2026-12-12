@@ -613,6 +613,55 @@ def _extract_info_sync_raw(url: str):
 _INFO_CACHE = {}
 _INFO_CACHE_TTL = 600
 
+# --- Usage/error logging (privacy-safe: NO urls, titles or IPs stored) ---
+# Counters + a bounded ring buffer of classified events, also mirrored as
+# JSON lines to stdout (visible in Railway Logs). Owner reads via
+# GET /admin/stats?token=<ADMIN_TOKEN env>; disabled (404) when unset.
+_START_TS = time.time()
+_LOG_LOCK = threading.Lock()
+_LOG_EVENTS = []
+_STATS = {"info_ok": 0, "info_fail": 0, "jobs_created": 0, "jobs_done": 0,
+          "jobs_error": 0, "bot_wall": 0, "downloads_bytes": 0}
+
+
+def _err_cat(exc):
+    s = str(exc)
+    if _is_bot_error(s):
+        return "bot_wall"
+    low = s.lower()
+    if "login" in low or "cookies" in low or "auth" in low:
+        return "auth"
+    if "403" in s or "forbidden" in low:
+        return "http_403"
+    if "timed out" in low or "timeout" in low:
+        return "timeout"
+    if "invalid" in low or "not available" in low:
+        return "invalid"
+    return "other"
+
+
+def _log_event(etype, cat="", meta=None):
+    ev = {"ts": int(time.time()), "type": etype}
+    if cat:
+        ev["cat"] = cat
+    if meta:
+        ev["meta"] = meta
+    with _LOG_LOCK:
+        _LOG_EVENTS.append(ev)
+        if len(_LOG_EVENTS) > 300:
+            del _LOG_EVENTS[:len(_LOG_EVENTS) - 300]
+        if etype in _STATS:
+            _STATS[etype] += 1
+        if cat == "bot_wall":
+            _STATS["bot_wall"] += 1
+        if meta and etype == "jobs_done" and isinstance(meta.get("bytes"), int):
+            _STATS["downloads_bytes"] += meta["bytes"]
+    try:
+        import json as _json
+        print(_json.dumps(ev, ensure_ascii=False), flush=True)
+    except Exception:
+        pass
+
 
 def _extract_info_sync(url: str):
     key = (url or "").strip()
@@ -1564,6 +1613,11 @@ def _job_worker(job_id):
             job["state"] = "done"
             job["progress"]["percent"] = 100.0
         _job_log(job, f"[اكتمل] تم تجهيز الملف بنجاح: {job['download_name']}")
+        _log_event("jobs_done", meta={"mode": cfg.get("mode"), "quality": cfg.get("quality"),
+                                      "turbo": bool(cfg.get("turbo")), "files": len(files),
+                                      "bytes": int(sum(_f.stat().st_size for _f in files if _f.exists())),
+                                      "partial": bool(failed),
+                                      "dur_s": int(time.time() - job.get("created_at", time.time()))})
     except DownloadCancelled:
         with _jobs_lock:
             job["state"] = "cancelled"
@@ -1580,6 +1634,7 @@ def _job_worker(job_id):
                 job["state"] = "error"
                 job["error"] = str(exc)[:300]
             _job_log(job, f"[خطأ] {str(exc)[:260]}")
+            _log_event("jobs_error", cat=_err_cat(exc))
             shutil.rmtree(jobdir, ignore_errors=True)
     finally:
         with _jobs_lock:
@@ -1677,6 +1732,10 @@ async def create_job(payload: JobRequest, request: Request):
     with _jobs_lock:
         _jobs[job_id] = job
     threading.Thread(target=_job_worker, args=(job_id,), daemon=True).start()
+    _log_event("jobs_created", meta={"mode": payload.mode, "quality": quality,
+                                     "turbo": bool(payload.turbo),
+                                     "lang": audio_language or "orig",
+                                     "urls": len(clean_urls)})
     return {"job_id": job_id, "state": "queued"}
 
 
@@ -1776,14 +1835,28 @@ async def info_endpoint(payload: InfoRequest, request: Request):
         raise
     except Exception as exc:  # yt-dlp errors carry user-readable messages
         if _is_bot_error(exc):
+            _log_event("info_fail", cat="bot_wall")
             # Raw yt-dlp text ("Sign in to confirm you're not a bot...") reads
             # like the site itself is broken. Name the real cause instead:
             # YouTube throttles this server's datacenter IP for this link.
             return JSONResponse(status_code=400, content={
                 "error": "يوتيوب يحظر طلبات هذا الخادم حالياً لهذا الرابط (حماية ضد البوتات تجاه عناوين مراكز البيانات). "
                          "جرّب رابطاً آخر، أو أعد المحاولة بعد بضع دقائق."})
+        _log_event("info_fail", cat=_err_cat(exc))
         return JSONResponse(status_code=400, content={"error": str(exc)[:300]})
+    _log_event("info_ok", meta={"type": data.get("type")})
     return data
+
+
+@app.get("/admin/stats")
+def admin_stats(token: str = ""):
+    import os as _os
+    _want = _os.environ.get("ADMIN_TOKEN", "").strip()
+    if not _want or token != _want:
+        raise HTTPException(status_code=404, detail="Not found")
+    with _LOG_LOCK:
+        return {"stats": dict(_STATS), "recent_events": list(_LOG_EVENTS[-60:]),
+                "started_at": int(_START_TS)}
 
 
 @app.get("/api/download")
