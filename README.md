@@ -49,7 +49,7 @@ FFmpeg must be on PATH (or installed in the Docker image).
 Guards: http(s) only, private/local addresses rejected, 250MB max
 per file, 4-hour max duration (single videos), simple per-IP rate
 limits (30 info/min, 10 downloads/min). Web caps: 20 URLs per job,
-50 items total, first 20 items of a playlist (delivered as one ZIP);
+50 items total, first 30 items of a playlist (delivered as one ZIP);
 a failing item in a batch is logged and skipped, the rest are still
 delivered. Clips use a fast local trim for videos up to 20 minutes
 (same as the desktop app) and yt-dlp download ranges beyond that.

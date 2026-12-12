@@ -251,7 +251,7 @@ class JobRequest(BaseModel):
 # --- Desktop-app parity constants (same lists/semantics as D:\work\app.py) ---
 VIDEO_STANDARDS = [2160, 1440, 1080, 720, 480, 360, 240, 144]
 AUDIO_FORMAT_KEYS = ("m4a", "mp3-320", "mp3-192", "mp3-128", "opus", "flac", "wav")
-MAX_PLAYLIST_ITEMS = 20  # web cap per playlist (downloaded as one ZIP)
+MAX_PLAYLIST_ITEMS = 30  # web cap per playlist (downloaded as one ZIP)
 MAX_JOB_URLS = 20
 MAX_TOTAL_ITEMS = 50
 
@@ -991,18 +991,27 @@ def _job_worker(job_id):
                 job["progress"]["total_items"] = len(queue)
             _job_log(job, f"[{idx}/{len(queue)}] جاري المعالجة: {item_url[:70]}")
             out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
-            try:
-                got = _download_one_item(job, cfg, item_url, out_dir)
-                files.extend(got)
-            except DownloadCancelled:
-                raise
-            except Exception as item_ex:
-                if job.get("cancel"):
-                    raise DownloadCancelled("USER_CANCELLED")
-                failed += 1
-                _job_log(job, f"[{idx}/{len(queue)}] [خطأ] {str(item_ex)[:220]}")
-                if not cfg["_batch"]:
+            attempts = 2 if cfg["_batch"] else 1
+            for attempt in range(attempts):
+                try:
+                    got = _download_one_item(job, cfg, item_url, out_dir)
+                    files.extend(got)
+                    break
+                except DownloadCancelled:
                     raise
+                except Exception as item_ex:
+                    if job.get("cancel"):
+                        raise DownloadCancelled("USER_CANCELLED")
+                    if attempt < attempts - 1:
+                        _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] إعادة المحاولة بعد خطأ عابر: {str(item_ex)[:160]}")
+                        time.sleep(3)
+                        if job.get("cancel"):
+                            raise DownloadCancelled("USER_CANCELLED")
+                        continue
+                    failed += 1
+                    _job_log(job, f"[{idx}/{len(queue)}] [خطأ] {str(item_ex)[:220]}")
+                    if not cfg["_batch"]:
+                        raise
 
         if not files:
             raise ValueError(f"فشل تحميل جميع العناصر ({failed} عناصر)")

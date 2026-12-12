@@ -549,7 +549,7 @@
       </details>
       <details>
         <summary data-i18n="q2">هل يمكن تحميل قوائم التشغيل؟</summary>
-        <p data-i18n="a2">نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 20 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.</p>
+        <p data-i18n="a2">نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 30 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.</p>
       </details>
       <details>
         <summary data-i18n="q3">كيف يعمل الاقتطاع الزمني؟</summary>
@@ -705,28 +705,34 @@
     inv.src = cfg.src;
     slot.appendChild(inv);
   }
-  // البوب أندر لا يُحمَّل عند فتح الصفحة — يُفعَّل عند أول ضغطة على زر
-  // التحميل فقط (حتى لا يطفر المستخدم من نافذة قبل أن يبدأ عمله)، ومرة واحدة.
-  var popunderFired = false;
+  // البوب أندر والفيديو لا يُحمَّلان عند فتح الصفحة — يُفعَّلان مع كل ضغطة
+  // تحميل (نسخ جديدة)، لأن المستخدمين الثقيلين يستهلكون موارد السيرفر
+  // فتظهر الإعلانات مع كل تحميل.
+  var adCloseSetupDone = false;
   function armPopunderOnDownload() {
-    if (popunderFired) return;
-    popunderFired = true;
+    // Popunder: احذف نسخة السكربت السابقة ثم حمّل نسخة جديدة لهذه الضغطة.
+    document.querySelectorAll('script[src*="smugtone.com/crDs9H6"]').forEach(function (s) { s.remove(); });
     loadAdScript(HILLTOP_POPUNDER_SRC, false);
-    // إعلان فيديو (سلايدر) أثناء جلب الملف للزائر — يُحمَّل مرة واحدة عند
-    // أول تحميل فقط، ويظهر للمستخدم طوال فترة الانتظار والتحميل.
+    // Video slider: نظّف الودجت والسكربت القديمين ثم حمّل من جديد ليظهر
+    // الفيديو مع كل تحميل (لا يختفي بعد أول مرة).
+    document.querySelectorAll('script[src*="byX.VDs"]').forEach(function (s) { s.remove(); });
+    document.querySelectorAll('[class*="rmp-"], [class*="▶"]').forEach(function (el) { if (el.parentNode) el.remove(); });
     // زر إغلاق الفيديو (▶__close) يُخفى باستمرار ليبقى الفيديو ظاهراً
     // طوال مدة التحميل، مع مراقبة DOM لإعادة الإخفاء عند كل تحديث للإعلان.
-    try {
-      var adStyle = document.createElement("style");
-      adStyle.textContent = '[class~="▶__close"]{display:none!important}';
-      document.head.appendChild(adStyle);
-      var hideAdClose = function () {
-        document.querySelectorAll('[class~="▶__close"]').forEach(function (el) { el.style.display = "none"; });
-      };
-      hideAdClose();
-      new MutationObserver(hideAdClose).observe(document.documentElement, { childList: true, subtree: true });
-      setInterval(hideAdClose, 500);
-    } catch (e) { /* ignore */ }
+    if (!adCloseSetupDone) {
+      adCloseSetupDone = true;
+      try {
+        var adStyle = document.createElement("style");
+        adStyle.textContent = '[class~="▶__close"]{display:none!important}';
+        document.head.appendChild(adStyle);
+        var hideAdClose = function () {
+          document.querySelectorAll('[class~="▶__close"]').forEach(function (el) { el.style.display = "none"; });
+        };
+        hideAdClose();
+        new MutationObserver(hideAdClose).observe(document.documentElement, { childList: true, subtree: true });
+        setInterval(hideAdClose, 500);
+      } catch (e) { /* ignore */ }
+    }
     loadAdScript(HILLTOP_VIDEO_SLIDER_SRC, true);
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
@@ -771,7 +777,7 @@
       q1: "هل الخدمة مجانية فعلاً؟",
       a1: "نعم، التحليل والتحميل مجانيان بالكامل وبدون إنشاء حساب. تُعرض إعلانات خفيفة لدعم استمرار الخدمة.",
       q2: "هل يمكن تحميل قوائم التشغيل؟",
-      a2: "نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 20 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.",
+      a2: "نعم — الصق رابط القائمة وسيتم تحميل عناصرها (أول 30 عنصراً في نسخة الويب) كحزمة ZIP واحدة، ويمكنك أيضاً لصق عدة روابط لفيديوهات مختلفة في خانة واحدة.",
       q3: "كيف يعمل الاقتطاع الزمني؟",
       a3: "فعّل خيار «اقتطاع فترة زمنية محددة» وحدّد وقت البداية والنهاية بصيغة ساعة:دقيقة:ثانية. سيتم تحميل المقطع فقط — وإذا كانت الجودة المختارة بلا صوت في المصدر سيُدمج أفضل مسار صوت متاح تلقائياً.",
       q4: "هل يعمل الموقع على الجوال؟",
@@ -829,7 +835,7 @@
       verified: "تم التحقق من الرابط بنجاح",
       detected_multi: "تم التعرف على {n} روابط جاهزة للتحميل",
       playlist_verified: "تم التحقق من القائمة بنجاح ({n} عنصر)",
-      pl_cap_note: "ملاحظة: نسخة الويب تحمّل أول 20 عنصراً من القائمة كملف ZIP واحد.",
+      pl_cap_note: "ملاحظة: نسخة الويب تحمّل أول 30 عنصراً من القائمة كملف ZIP واحد.",
       checking_multi: "جاري فحص {n} روابط...",
       batch_check_title: "[فحص متعدد] تم التعرف على {n} روابط:",
       check_done: "اكتمل الفحص: {ok} صالح، {bad} غير مدعوم/تعذر",
@@ -884,7 +890,7 @@
       q1: "Is it really free?",
       a1: "Yes — checking and downloading are completely free with no account. Light ads keep the service running.",
       q2: "Can I download playlists?",
-      a2: "Yes — paste a playlist URL and its items (first 20 in the web version) are delivered as one ZIP bundle. You can also paste several different video URLs at once.",
+      a2: "Yes — paste a playlist URL and its items (first 30 in the web version) are delivered as one ZIP bundle. You can also paste several different video URLs at once.",
       q3: "How does time clipping work?",
       a3: "Enable \"Time Clip Range\" and set start/end in hour:minute:second format. Only that segment is downloaded — and if the chosen quality has no audio track, the best available audio is merged in automatically.",
       q4: "Does it work on mobile?",
@@ -942,7 +948,7 @@
       verified: "Link verified successfully",
       detected_multi: "Detected {n} URLs ready to download",
       playlist_verified: "Playlist verified ({n} entries)",
-      pl_cap_note: "Note: the web version downloads the first 20 playlist items as one ZIP file.",
+      pl_cap_note: "Note: the web version downloads the first 30 playlist items as one ZIP file.",
       checking_multi: "Checking {n} URLs...",
       batch_check_title: "[Batch Check] Detected {n} URLs:",
       check_done: "Check complete: {ok} valid, {bad} unsupported",
@@ -1263,7 +1269,7 @@
           clearLog();
           logLine(t("log_playlist", { x: String(data.title || t("untitled")).slice(0, 75) }));
           logLine(t("log_pl_count", { x: data.playlist_count }));
-          if (data.playlist_count > 20) logLine(t("pl_cap_note"), "accent");
+          if (data.playlist_count > 30) logLine(t("pl_cap_note"), "accent");
         }
         setStatus(t("playlist_verified", { n: data.playlist_count }), "ok");
       } else {
