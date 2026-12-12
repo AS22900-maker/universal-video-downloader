@@ -391,6 +391,62 @@ def _is_bot_error(exc):
             or "new_player_ytcfg" in s)
 
 
+_WARP_LOCK = threading.Lock()
+
+
+def _rotate_warp():
+    """Regenerate the Cloudflare WARP identity (new egress IP) and restart
+    wireproxy. Returns True when the tunnel verifies warp=on afterwards."""
+    import os as _os
+    import signal as _signal
+    if _os.environ.get("WARP_OK") != "1":
+        return False
+    with _WARP_LOCK:
+        try:
+            pidf = "/tmp/wireproxy.pid"
+            try:
+                _pid = int(open(pidf, encoding="utf-8").read().strip())
+                _os.kill(_pid, _signal.SIGTERM)
+                time.sleep(1)
+            except Exception:
+                pass
+            warpdir = Path("/app/warp")
+            warpdir.mkdir(parents=True, exist_ok=True)
+            for _nm in ("wgcf-account.toml", "wgcf-profile.conf"):
+                try:
+                    (warpdir / _nm).unlink()
+                except Exception:
+                    pass
+            _r = subprocess.run(["wgcf", "register", "--accept-tos"], cwd=str(warpdir),
+                                capture_output=True, text=True, timeout=90)
+            if _r.returncode != 0:
+                subprocess.run(["wgcf", "register"], cwd=str(warpdir), input="y\n",
+                               capture_output=True, text=True, timeout=90)
+            subprocess.run(["wgcf", "generate"], cwd=str(warpdir),
+                           capture_output=True, text=True, timeout=60)
+            prof = warpdir / "wgcf-profile.conf"
+            if not prof.exists():
+                return False
+            _txt = prof.read_text(encoding="utf-8", errors="ignore")
+            if "[Socks5]" not in _txt:
+                prof.write_text(_txt.rstrip() + "\n\n[Socks5]\nBindAddress = 127.0.0.1:1080\n", encoding="utf-8")
+            _logf = open("/tmp/wireproxy.log", "ab")
+            _proc = subprocess.Popen(["wireproxy", "-c", str(prof)], cwd=str(warpdir),
+                                     stdout=_logf, stderr=_logf, start_new_session=True)
+            try:
+                open(pidf, "w", encoding="utf-8").write(str(_proc.pid))
+            except Exception:
+                pass
+            time.sleep(3)
+            _chk = subprocess.run(
+                ["curl", "-fsS", "-m", "15", "--socks5", "127.0.0.1:1080",
+                 "https://www.cloudflare.com/cdn-cgi/trace"],
+                capture_output=True, text=True, timeout=30)
+            return "warp=on" in (_chk.stdout or "")
+        except Exception:
+            return False
+
+
 def _ydl_opts(extra=None, clients=None):
     opts = {
         "quiet": True,
@@ -427,6 +483,15 @@ def _ydl_opts(extra=None, clients=None):
         # concurrent writes may occasionally lose an update, never fatal.
         try:
             opts["cookiefile"] = str(Path(tempfile.gettempdir()) / "yt_visitor_cookies.txt")
+        except Exception:
+            pass
+        try:
+            import os as _os3
+            if _os3.environ.get("WARP_OK") == "1":
+                # Route ALL yt-dlp traffic (innertube + media) through the
+                # local WARP SOCKS5 tunnel: googlevideo URLs are bound to
+                # the extraction egress IP, so both stages must share it.
+                opts["proxy"] = "socks5://127.0.0.1:1080"
         except Exception:
             pass
     if extra:
@@ -602,7 +667,13 @@ def _extract_info_sync(url: str):
     hit = _INFO_CACHE.get(key)
     if hit and time.time() - hit[0] < _INFO_CACHE_TTL:
         return hit[1]
-    data = _extract_info_sync_raw(url)
+    try:
+        data = _extract_info_sync_raw(url)
+    except Exception as _ex:
+        if _is_bot_error(_ex) and _rotate_warp():
+            data = _extract_info_sync_raw(url)
+        else:
+            raise
     if len(_INFO_CACHE) > 500:
         _INFO_CACHE.clear()
     _INFO_CACHE[key] = (time.time(), data)
@@ -1432,8 +1503,9 @@ def _job_worker(job_id):
             out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
             # Attempts cycle player clients on bot-wall errors (visionos ->
             # android_vr -> ios -> web); other errors get one batch retry.
-            attempts = len(_YT_CLIENT_SETS)
+            attempts = len(_YT_CLIENT_SETS) * 2
             _generic_retry_used = False
+            _warp_rotated = False
             for attempt in range(attempts):
                 try:
                     got = _download_one_item(job, cfg, item_url, out_dir, item_info)
@@ -1454,6 +1526,14 @@ def _job_worker(job_id):
                                 if _set == _cur and _i + 1 < len(_YT_CLIENT_SETS):
                                     _nxt = _YT_CLIENT_SETS[_i + 1]
                                     break
+                        if _nxt is None and not _warp_rotated and attempt < attempts - 1 and _rotate_warp():
+                            _warp_rotated = True
+                            cfg["_clients"] = _YT_CLIENT_SETS[0]
+                            _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] تدوير هوية WARP (عنوان خروج جديد) — إعادة المحاولة من العميل الأول")
+                            time.sleep(3)
+                            if job.get("cancel"):
+                                raise DownloadCancelled("USER_CANCELLED")
+                            continue
                         if _nxt is not None and attempt < attempts - 1:
                             cfg["_clients"] = _nxt
                             _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] جدار حماية يوتيوب على العميل الحالي — إعادة المحاولة بعميل تشغيل بديل ({_nxt[0]})")
