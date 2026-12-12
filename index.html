@@ -711,16 +711,16 @@
   }
   // البوب أندر والفيديو لا يُحمَّلان عند فتح الصفحة — يُفعَّلان مع كل ضغطة
   // تحميل، لأن المستخدمين الثقيلين يستهلكون موارد السيرفر فتظهر الإعلانات
-  // مع كل تحميل. الفيديو عبر مشغّل IMA خاص بنا يطلب إعلان VAST جديداً
-  // مع كل تحميل (ودجت السلايدر الجاهز يظهر مرة واحدة/جلسة بحدّ خوادمهم).
+  // مع كل تحميل. الفيديو: نطلب إعلان VAST جديداً من Hilltop مع كل تحميل
+  // ونشغّل ملف MP4 منه مباشرة (ودجت السلايدر الجاهز يظهر مرة واحدة/جلسة
+  // بحدّ خوادمهم، ومكتبة IMA محجوبة في بعض المتصفحات).
   var HILLTOP_VAST_TAG = "https://smugtone.com/dom.FazjdGGzNGvmZdG/UE/UemmZ9/ukZ/UvlskmP-T/cl3SMZjlAs2lN-DGECt/NHzsc/yYMIDPYy0ENcQe";
-  var imaLoading = null, imaManager = null, imaContainer = null;
   function stopVideoAd() {
     try {
       var wrap = document.getElementById("videoAdWrap");
+      var vid = document.getElementById("adVideo");
       if (wrap) wrap.classList.add("hidden");
-      if (imaManager) { try { imaManager.destroy(); } catch (e) {} imaManager = null; }
-      if (imaContainer) { try { imaContainer.destroy(); } catch (e) {} imaContainer = null; }
+      if (vid) { vid.pause(); vid.removeAttribute("src"); vid.load(); }
     } catch (e) { /* ignore */ }
   }
   function startVideoAd() {
@@ -728,41 +728,26 @@
       var wrap = document.getElementById("videoAdWrap");
       var vid = document.getElementById("adVideo");
       if (!wrap || !vid) return;
-      var run = function () {
+      stopVideoAd();
+      fetch(HILLTOP_VAST_TAG).then(function (r) { return r.text(); }).then(function (xmlText) {
         try {
-          if (!window.google || !google.ima) return;
-          stopVideoAd();
+          var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+          var imp = doc.querySelector("Impression");
+          if (imp) { var im = new Image(); im.src = imp.textContent.trim(); }
+          var ct = doc.querySelector("ClickThrough");
+          vid.dataset.ct = ct ? ct.textContent.trim() : "";
+          vid.onclick = function () { if (vid.dataset.ct) window.open(vid.dataset.ct, "_blank"); };
+          var media = doc.querySelector('MediaFile[delivery="progressive"][type="video/mp4"]') || doc.querySelector("MediaFile");
+          var src = media ? media.textContent.trim() : "";
+          if (!src) return;
+          vid.muted = true; vid.loop = true; vid.playsInline = true;
+          vid.src = src;
           wrap.classList.remove("hidden");
-          imaContainer = new google.ima.AdDisplayContainer(document.getElementById("videoAdSlot"), vid);
-          imaContainer.initialize();
-          var loader = new google.ima.AdsLoader(imaContainer);
-          loader.addEventListener(google.ima.AdErrorEvent.Type.AD_ERROR, function () { wrap.classList.add("hidden"); });
-          loader.addEventListener(google.ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED, function (e) {
-            try {
-              imaManager = e.getAdsManager(vid);
-              imaManager.addEventListener(google.ima.AdEvent.Type.CONTENT_PAUSE_REQUESTED, function () { wrap.classList.remove("hidden"); });
-              imaManager.addEventListener(google.ima.AdEvent.Type.CONTENT_RESUME_REQUESTED, function () { wrap.classList.add("hidden"); });
-              imaManager.addEventListener(google.ima.AdEvent.Type.ALL_ADS_COMPLETED, function () { wrap.classList.add("hidden"); });
-              imaManager.addEventListener(google.ima.AdEvent.Type.AD_ERROR, function () { wrap.classList.add("hidden"); });
-              imaManager.init(480, 270, google.ima.ViewMode.NORMAL);
-              imaManager.start();
-            } catch (err) { wrap.classList.add("hidden"); }
-          });
-          var request = new google.ima.AdsRequest();
-          request.adTagUrl = HILLTOP_VAST_TAG;
-          request.setAdWillAutoPlay(true);
-          loader.requestAds(request);
+          var p = vid.play();
+          if (p && p.catch) p.catch(function () { wrap.classList.add("hidden"); });
+          vid.onerror = function () { wrap.classList.add("hidden"); };
         } catch (e) { /* ignore */ }
-      };
-      if (window.google && google.ima) { run(); return; }
-      if (imaLoading) { imaLoading.push(run); return; }
-      imaLoading = [run];
-      var s = document.createElement("script");
-      s.src = "https://imasdk.googleapis.com/js/sdkloader/ima3.js";
-      s.async = true;
-      s.onload = function () { var cbs = imaLoading || []; imaLoading = null; cbs.forEach(function (f) { try { f(); } catch (e) {} }); };
-      s.onerror = function () { imaLoading = null; };
-      document.head.appendChild(s);
+      }).catch(function () { /* ignore */ });
     } catch (e) { /* ignore — التحميل لا يتوقف بسبب الإعلان أبداً */ }
   }
   function armPopunderOnDownload() {
@@ -772,7 +757,7 @@
     // نظّف ودجت السلايدر القديم إن وُجد (أُبقي إزالته من الصفحة).
     document.querySelectorAll('script[src*="byX.VDs"]').forEach(function (s) { s.remove(); });
     document.querySelectorAll('[class*="rmp-"], [class*="▶"]').forEach(function (el) { if (el.parentNode) el.remove(); });
-    // إعلان فيديو جديد مع كل تحميل عبر IMA+VAST.
+    // إعلان فيديو جديد مع كل تحميل عبر VAST مباشر.
     startVideoAd();
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
