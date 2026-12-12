@@ -386,7 +386,6 @@ def _ydl_opts(extra=None):
         "quiet": True,
         "no_warnings": True,
         "socket_timeout": 20,
-        "sleep_requests": 1,
         "retries": 3,
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
@@ -829,7 +828,7 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         "no_warnings": False,
         "retries": 5,
         "fragment_retries": 5,
-        "concurrent_fragment_downloads": 4,
+        "concurrent_fragment_downloads": 8,
         "merge_output_format": "mp4/mkv" if not is_audio else None,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
@@ -842,7 +841,7 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         if aria2:
             opts["external_downloader"] = {"http": aria2, "https": aria2}
             opts["external_downloader_args"] = {
-                "default": ["-s", "8", "-x", "8", "-k", "1M", "-j", "8"]
+                "default": ["-s", "16", "-x", "16", "-k", "1M", "-j", "16"]
             }
             opts.pop("concurrent_fragment_downloads", None)
             _job_log(job, "[نظام] وضع التوربو: تم تفعيل Aria2c لتسريع التحميل")
