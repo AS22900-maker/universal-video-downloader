@@ -382,7 +382,7 @@ def _cookie_file():
         return None
 
 
-_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"]]  # no "web": hits a yt-dlp UnboundLocalError path unauthenticated
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"]]  # no "web": hits a yt-dlp UnboundLocalError path unauthenticated
 
 
 def _is_bot_error(exc):
@@ -414,6 +414,14 @@ def _ydl_opts(extra=None, clients=None):
         opts["cookiefile"] = cookie_file
     else:
         opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
+        # Persistent VISITOR cookies (no auth): seeded from youtube.com
+        # responses and reused across extractions so requests look like a
+        # returning visitor instead of a fresh bot every time. Best-effort:
+        # concurrent writes may occasionally lose an update, never fatal.
+        try:
+            opts["cookiefile"] = str(Path(tempfile.gettempdir()) / "yt_visitor_cookies.txt")
+        except Exception:
+            pass
     if extra:
         opts.update(extra)
     return opts
