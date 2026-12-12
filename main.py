@@ -871,6 +871,15 @@ def _run_ffmpeg_trim(job, cmd, timeout_sec=600):
 def _download_separate(job, url, directory, fmt, fmt_sort=None):
     """Download a single (video-only or audio-only) format into directory."""
     directory.mkdir(parents=True, exist_ok=True)
+    # Dedicated dir: clear leftovers from any previous attempt. A stale
+    # .part from a failed format (different size/URL) makes yt-dlp resume
+    # with a bad Range request -> HTTP 416 on the retry/downgrade attempt.
+    for _p in list(directory.iterdir()):
+        if _p.is_file():
+            try:
+                _p.unlink()
+            except OSError:
+                pass
     opts = _ydl_opts({
         "outtmpl": str(directory / "%(title).80s.%(ext)s"),
         "quiet": False,
@@ -1085,6 +1094,12 @@ def _download_one_item(job, cfg, url, out_dir: Path):
                 # High-res (VP9/AV01) source failed on this egress — retry
                 # with the reliable AVC1 chain (max 1080p) and say so.
                 _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية من الخادم — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+                for _p in list(src_dir.iterdir()):
+                    if _p.is_file():
+                        try:
+                            _p.unlink()
+                        except OSError:
+                            pass
                 raw_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
                 with yt_dlp.YoutubeDL(raw_opts) as ydl:
                     rc = ydl.download([url])
