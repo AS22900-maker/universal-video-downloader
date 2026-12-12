@@ -778,6 +778,15 @@
     document.querySelectorAll('[class*="rmp-"], [class*="▶"]').forEach(function (el) { if (el.parentNode) el.remove(); });
     // إعلان فيديو جديد مع كل تحميل عبر VAST مباشر.
     startVideoAd();
+    // إعادة تحميل بقية المناطق مع كل تحميل أيضاً (طلب انطباع جديد لكل عملية)
+    document.querySelectorAll('script[src*="b_XTVhszd"]').forEach(function (s) { s.remove(); });
+    loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
+    var _slot = document.getElementById("adSlotTop");
+    if (_slot) {
+      _slot.innerHTML = "";
+      if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
+      else loadBanner(HILLTOP_BANNER_MOBILE, "adSlotTop");
+    }
   }
   loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
   if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
@@ -1244,6 +1253,10 @@
     var batch = state.isMulti || state.isPlaylist;
     engineRow.classList.toggle("hidden", audioOnlyChk.checked);
     fallbackBox.classList.toggle("hidden", !(batch && !audioOnlyChk.checked));
+    // الاقتطاع لفيديو واحد فقط — يختفي مع القوائم والروابط المتعددة
+    var _clipLbl = clipChk.closest("label");
+    if (_clipLbl) _clipLbl.style.display = batch ? "none" : "";
+    if (batch && clipChk.checked) { clipChk.checked = false; clipBox.classList.add("hidden"); }
   }
 
   // تصفير وقت الاقتطاع مع كل رابط جديد حتى لا تبقى قيم فيديو سابق بالخطأ
@@ -1366,7 +1379,7 @@
       state.info = data;
       if (data.type === "playlist") {
         state.isPlaylist = true;
-        state.maxHeight = null;
+        state.maxHeight = data.max_height || null;
         state.audioLanguages = [];
         buildQualityOptions(); buildLanguageOptions(); updateBatchUi(); updateClipHint();
         if (manual) {

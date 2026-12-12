@@ -544,6 +544,19 @@ def _extract_info_sync_raw(url: str):
                     "duration": e.get("duration"),
                     "url": e.get("webpage_url") or e.get("url"),
                 })
+        # Cap the offered qualities by a real sample (first entry) so a
+        # playlist whose videos top out at e.g. 480p doesn't offer fake 4K.
+        _sample_max = None
+        _sample_heights = []
+        try:
+            _first_url = clean_entries[0]["url"] if clean_entries else None
+            if _first_url:
+                _sample = _extract_info_sync_raw(_first_url)
+                if _sample.get("type") == "video":
+                    _sample_max = _sample.get("max_height")
+                    _sample_heights = _sample.get("available_heights") or []
+        except Exception:
+            pass
         return {
             "type": "playlist",
             "title": info.get("title"),
@@ -553,8 +566,8 @@ def _extract_info_sync_raw(url: str):
             "duration": None,
             "thumbnail": info.get("thumbnail"),
             "uploader": info.get("uploader"),
-            "max_height": None,
-            "available_heights": [],
+            "max_height": _sample_max,
+            "available_heights": _sample_heights,
             "formats": [],
             "audio_languages": [],
         }
@@ -944,7 +957,11 @@ class _JobLogger:
         if self.job.get("cancel"):
             return
         clean = re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).strip()
-        if clean and "JavaScript runtime" not in clean:
+        # Visitor-facing log hygiene: suppress internal cookie/auth and
+        # player-response noise (still recorded server-side via _log_event).
+        _hide = ("cookies are no longer valid", "No title found in player responses",
+                 "provided YouTube account cookies")
+        if clean and "JavaScript runtime" not in clean and not any(h in clean for h in _hide):
             _job_log(self.job, f"[تنبيه] {clean[:220]}")
 
     def error(self, msg):
@@ -960,7 +977,7 @@ def _job_progress_hook(job):
         if job.get("cancel"):
             raise DownloadCancelled("USER_CANCELLED")
         fn = d.get("filename")
-        if d.get("status") == "finished" and fn:
+        if d.get("status") == "finished" and fn and not _is_intermediate_name(fn):
             _job_log(job, f"[اكتمل] {Path(fn).name}")
             return
         if d.get("status") == "downloading":
