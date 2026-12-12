@@ -1253,11 +1253,7 @@
   }
 
   function updateClipHint() {
-    if (clipChk.checked && state.info && state.info.duration) {
-      clipHint.textContent = t("clip_hint", { dur: fmtHMS(state.info.duration) });
-    } else {
-      clipHint.textContent = "";
-    }
+    clipHint.textContent = "";
   }
 
   function updateDownloadBtnLabel() {
@@ -1385,7 +1381,10 @@
         state.maxHeight = data.max_height || null;
         state.audioLanguages = data.audio_languages || [];
         buildQualityOptions(); buildLanguageOptions(); updateBatchUi();
-        if (_prevChecked !== url) resetClipTimes();
+        if (_prevChecked !== url) {
+          clipStart.value = "00:00:00";
+          clipEnd.value = data.duration ? fmtHMS(data.duration) : "00:00:00";
+        }
         updateClipHint();
         if (manual) {
           clearLog();
