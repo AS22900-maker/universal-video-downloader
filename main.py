@@ -1184,6 +1184,17 @@ def hilltop_verify_file():
     return PlainTextResponse("c1e0c1c570ae0806dfb190062644b94c35a73b38")
 
 
+@app.get("/favicon.ico")
+@app.get("/apple-touch-icon.png")
+def site_icon(request: Request):
+    name = "favicon.ico" if request.url.path.endswith(".ico") else "apple-touch-icon.png"
+    for base in (STATIC_DIR, BASE):
+        p = base / name
+        if p.is_file():
+            return FileResponse(p, media_type="image/x-icon" if name.endswith(".ico") else "image/png")
+    return PlainTextResponse("", status_code=404)
+
+
 @app.get("/")
 def home():
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
