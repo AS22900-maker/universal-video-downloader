@@ -391,19 +391,21 @@ def _ydl_opts(extra=None):
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
     }
-    # YouTube blocks cookie-less web/web_creator/android_vr/web_embedded/
-    # mweb clients from datacenter IPs ("Sign in to confirm you're not a
-    # bot"). visionos ALONE bypasses the wall and returns full formats.
-    # (up to 2160p); the default tv_samsung+visionos pair fails because
-    # tv_samsung's hard error aborts the merge. The bgutil PO-token server
-    # (started in Docker CMD) supplies tokens when clients require them.
-    # With server cookies (YOUTUBE_COOKIES env) the default clients give
-    # full quality instead. Other sites ignore both settings.
+    # Anonymous (no-cookies) YouTube extraction from datacenter IPs hits
+    # intermittent "Sign in to confirm you're not a bot" walls that vary
+    # per client/request. yt-dlp already falls through to the next client
+    # when one errors (ExtractorError -> continue), so request several
+    # PO-token-capable clients ordered by reliability: visionos first
+    # (full formats incl. dubbed + 2160p), then android_vr/ios (their
+    # player PO tokens come from the bgutil server started in the Docker
+    # CMD), then web last. tv_samsung is deliberately excluded (its error
+    # responses poison the merged result). With YOUTUBE_COOKIES env set,
+    # authenticated defaults are used instead. Other sites ignore this.
     cookie_file = _cookie_file()
     if cookie_file:
         opts["cookiefile"] = cookie_file
     else:
-        opts["extractor_args"] = {"youtube": {"player_client": ["visionos"]}}
+        opts["extractor_args"] = {"youtube": {"player_client": ["visionos", "android_vr", "ios", "web"]}}
     if extra:
         opts.update(extra)
     return opts
@@ -995,7 +997,7 @@ def _mux_video_audio(job, cfg, url, dest_dir, ffmpeg_exe):
     return merged
 
 
-def _download_one_item(job, cfg, url, out_dir: Path):
+def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
     """Download one single-video URL into out_dir; returns produced file paths."""
     mode = cfg["mode"]
     is_audio = mode == "audio"
@@ -1004,13 +1006,20 @@ def _download_one_item(job, cfg, url, out_dir: Path):
 
     info = None
     duration = None
-    try:
-        with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
-            info = ydl.extract_info(url, download=False) or {}
+    if known_info:
+        # Reuse the worker's probe result instead of extracting again —
+        # every extra extraction burns the egress IP faster (bot walls).
+        info = known_info
         if info.get("duration"):
             duration = int(round(float(info["duration"])))
-    except Exception:
-        info = None
+    else:
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"})) as ydl:
+                info = ydl.extract_info(url, download=False) or {}
+            if info.get("duration"):
+                duration = int(round(float(info["duration"])))
+        except Exception:
+            info = None
     if info:
         _check_direct_media(info)
 
@@ -1342,9 +1351,9 @@ def _job_worker(job_id):
                     if isinstance(e, dict):
                         eu = e.get("webpage_url") or e.get("url")
                         if eu:
-                            queue.append((eu, playlist_title))
+                            queue.append((eu, playlist_title, None))
             else:
-                queue.append((u, None))
+                queue.append((u, None, pl_info))
         if len(queue) > MAX_TOTAL_ITEMS:
             _job_log(job, f"[تنبيه] تم اقتصار العناصر على أول {MAX_TOTAL_ITEMS} عنصر")
             queue = queue[:MAX_TOTAL_ITEMS]
@@ -1357,7 +1366,7 @@ def _job_worker(job_id):
 
         files = []
         failed = 0
-        for idx, (item_url, pl_title) in enumerate(queue, start=1):
+        for idx, (item_url, pl_title, item_info) in enumerate(queue, start=1):
             if job.get("cancel"):
                 raise DownloadCancelled("USER_CANCELLED")
             with _jobs_lock:
@@ -1368,7 +1377,7 @@ def _job_worker(job_id):
             attempts = 2 if cfg["_batch"] else 1
             for attempt in range(attempts):
                 try:
-                    got = _download_one_item(job, cfg, item_url, out_dir)
+                    got = _download_one_item(job, cfg, item_url, out_dir, item_info)
                     files.extend(got)
                     break
                 except DownloadCancelled:
@@ -1376,7 +1385,9 @@ def _job_worker(job_id):
                 except Exception as item_ex:
                     if job.get("cancel"):
                         raise DownloadCancelled("USER_CANCELLED")
-                    if attempt < attempts - 1:
+                    _err_s = str(item_ex)
+                    _bot_err = ("Sign in to confirm" in _err_s or "not a bot" in _err_s or "confirm you" in _err_s)
+                    if attempt < attempts - 1 and not _bot_err:
                         _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] إعادة المحاولة بعد خطأ عابر: {str(item_ex)[:160]}")
                         time.sleep(3)
                         if job.get("cancel"):
