@@ -382,12 +382,13 @@ def _cookie_file():
         return None
 
 
-_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"]]  # no "web": hits a yt-dlp UnboundLocalError path unauthenticated
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"], ["web"]]
 
 
 def _is_bot_error(exc):
     s = str(exc)
-    return "Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
+    return ("Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
+            or "new_player_ytcfg" in s)
 
 
 def _ydl_opts(extra=None, clients=None):
@@ -414,6 +415,11 @@ def _ydl_opts(extra=None, clients=None):
         opts["cookiefile"] = cookie_file
     else:
         opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
+        if clients == ["web"]:
+            # The web client unauthenticated hits a yt-dlp UnboundLocalError
+            # when the webpage client is also web; skipping the webpage
+            # avoids that path (PO token + EJS JS runtime still apply).
+            opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
         # Persistent VISITOR cookies (no auth): seeded from youtube.com
         # responses and reused across extractions so requests look like a
         # returning visitor instead of a fresh bot every time. Best-effort:
