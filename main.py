@@ -242,6 +242,7 @@ class JobRequest(BaseModel):
     mode: str = "video"  # video | audio
     quality: int = 1080  # target height (video mode)
     audio_format: str = "mp3-128"
+    audio_language: str | None = None  # dubbed-track language code, e.g. "ar"
     turbo: bool = False
     fallback: str = "lower"  # lower | higher (batch/playlist only)
     clip_start: int | None = None
@@ -471,6 +472,7 @@ def _extract_info_sync(url: str):
             "max_height": None,
             "available_heights": [],
             "formats": [],
+            "audio_languages": [],
         }
     duration = info.get("duration")
     if duration and duration > MAX_DURATION:
@@ -516,6 +518,26 @@ def _extract_info_sync(url: str):
         if current is None or score > current[0]:
             by_height[height] = (score, entry)
     formats = [e for _, e in sorted(by_height.values(), key=lambda x: x[1]["height"], reverse=True)][:10]
+
+    # Dubbed/multi-language audio tracks (when the video has them): distinct
+    # languages across audio formats, original track flagged via format_note.
+    langs = {}
+    for f in info.get("formats") or []:
+        if (f.get("vcodec") or "none") != "none" or (f.get("acodec") or "none") == "none":
+            continue
+        code = f.get("language")
+        if not code:
+            continue
+        note = str(f.get("format_note") or "")
+        is_orig = "original" in note.lower()
+        label = note.split(",")[0].replace(" original (default)", "").replace(" (original)", "").strip() or code
+        cur = langs.get(code)
+        if cur is None or is_orig:
+            langs[code] = {"code": code, "label": label, "original": is_orig}
+    audio_languages = sorted(langs.values(), key=lambda x: (not x["original"], x["label"]))
+    if len(audio_languages) == 1:
+        audio_languages[0]["original"] = True
+
     return {
         "type": "video",
         "title": info.get("title"),
@@ -525,6 +547,7 @@ def _extract_info_sync(url: str):
         "formats": formats,
         "max_height": max(by_height) if by_height else None,
         "available_heights": sorted(by_height.keys(), reverse=True),
+        "audio_languages": audio_languages,
     }
 
 
@@ -646,25 +669,26 @@ def _job_log(job, msg):
             job["log"] = job["log"][-300:]
 
 
-def _audio_format_opts(key):
+def _audio_format_opts(key, lang=None):
     """(format_str, postprocessors|None) — same mapping as desktop get_format_options."""
+    lf = f"[language={lang}]" if lang else ""
     if key == "m4a":
-        return "ba[ext=m4a]/ba/b", None
+        return f"ba{lf}[ext=m4a]/ba{lf}/ba/b", None
     if key == "opus":
-        return "ba[ext=opus]/ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "opus"}]
+        return f"ba{lf}[ext=opus]/ba{lf}/ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "opus"}]
     if key == "flac":
-        return "ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}]
+        return f"ba{lf}/ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}]
     if key == "wav":
-        return "ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}]
+        return f"ba{lf}/ba/b", [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}]
     kbps = {"mp3-320": "320", "mp3-192": "192"}.get(key, "128")
-    return "ba/b", [{
+    return f"ba{lf}/ba/b", [{
         "key": "FFmpegExtractAudio",
         "preferredcodec": "mp3",
         "preferredquality": kbps,
     }]
 
 
-def _video_format_opts(target, batch, fallback):
+def _video_format_opts(target, batch, fallback, lang=None):
     """(format_str, format_sort|None) — desktop semantics: cap at target,
     or nearest-at-or-above chain for batch/playlist with fallback=higher."""
     if batch and fallback == "higher":
@@ -688,13 +712,17 @@ def _video_format_opts(target, batch, fallback):
             f"/bestvideo*[height>width][width<={t_lim}]+bestaudio"
             f"/bestvideo*+bestaudio/best"
         )
-        return "/".join(filters), None
+        joined = "/".join(filters)
+        if lang:
+            joined = joined.replace("+bestaudio", f"+bestaudio[language={lang}]")
+        return joined, None
     # Prefer classic AVC1 MP4 + M4A: those direct URLs download reliably
     # from datacenter IPs, while AV01/VP9 URLs often 403 there and yt-dlp
     # then falls back to an audio-only file. Full chain keeps fallbacks.
+    aud = f"bestaudio[language={lang}]" if lang else "bestaudio"
     return (
-        "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]+bestaudio[ext=m4a]"
-        "/bestvideo[ext=mp4][protocol!=m3u8_native]+bestaudio"
+        f"bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]+{aud}[ext=m4a]"
+        f"/bestvideo[ext=mp4][protocol!=m3u8_native]+{aud}"
         "/bestvideo*+bestaudio/best"
     ), [f"res:{int(target)}"]
 
@@ -839,10 +867,10 @@ def _download_one_item(job, cfg, url, out_dir: Path):
 
     out_dir.mkdir(parents=True, exist_ok=True)
     if is_audio:
-        fmt_str, pps = _audio_format_opts(cfg["audio_format"])
+        fmt_str, pps = _audio_format_opts(cfg["audio_format"], cfg.get("audio_language"))
         fmt_sort = None
     else:
-        fmt_str, fmt_sort = _video_format_opts(cfg["quality"], cfg.get("_batch", False), cfg.get("fallback", "lower"))
+        fmt_str, fmt_sort = _video_format_opts(cfg["quality"], cfg.get("_batch", False), cfg.get("fallback", "lower"), cfg.get("audio_language"))
         pps = None
 
     # Always trim locally (full source + ffmpeg trim): the download_ranges
@@ -1178,6 +1206,9 @@ async def create_job(payload: JobRequest, request: Request):
     quality = int(payload.quality or 1080)
     if quality < 100 or quality > 4320:
         raise HTTPException(status_code=400, detail="Invalid quality")
+    audio_language = (payload.audio_language or "").strip() or None
+    if audio_language is not None and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)?", audio_language):
+        audio_language = None
     clip = None
     if payload.clip_start is not None or payload.clip_end is not None:
         if payload.clip_start is None or payload.clip_end is None:
@@ -1199,6 +1230,7 @@ async def create_job(payload: JobRequest, request: Request):
             "mode": payload.mode,
             "quality": quality,
             "audio_format": payload.audio_format,
+            "audio_language": audio_language,
             "turbo": bool(payload.turbo),
             "fallback": payload.fallback,
             "clip": clip,

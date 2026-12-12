@@ -441,6 +441,10 @@
         <label class="lbl-inline" for="qualitySel" data-i18n="quality_lbl">الجودة / الصيغة:</label>
         <select id="qualitySel"></select>
       </div>
+      <div class="row hidden" id="langRow">
+        <label class="lbl-inline" for="audioLangSel" data-i18n="audio_lang_lbl">لغة الصوت (الدبلجة):</label>
+        <select id="audioLangSel"></select>
+      </div>
 
       <div class="row optsrow">
         <label class="chk"><input type="checkbox" class="switch" id="audioOnly"> <span data-i18n="audio_only">صوت فقط</span></label>
@@ -825,6 +829,8 @@
       url_lbl: "رابط الفيديو أو قائمة التشغيل (أو عدة روابط):",
       paste: "لصق الرابط",
       quality_lbl: "الجودة / الصيغة:",
+      audio_lang_lbl: "لغة الصوت (الدبلجة):",
+      lang_original: "(الأصلي)",
       audio_only: "صوت فقط",
       clip_chk: "اقتطاع فترة زمنية محددة:",
       from: "من:", to: "إلى:",
@@ -938,6 +944,8 @@
       url_lbl: "Video, Playlist, or Multiple URLs:",
       paste: "Paste URL",
       quality_lbl: "Quality / Format:",
+      audio_lang_lbl: "Audio Language (Dub):",
+      lang_original: "(Original)",
       audio_only: "Audio Only",
       clip_chk: "Time Clip Range:",
       from: "From:", to: "To:",
@@ -1018,7 +1026,7 @@
 
   var PREF_KEY = "udl-web-prefs-v1";
   function loadPrefs() {
-    var d = { lang: "ar", audio_only: false, video_quality: 1080, audio_format: "mp3-128", turbo: null, fallback: "lower" };
+    var d = { lang: "ar", audio_only: false, video_quality: 1080, audio_format: "mp3-128", audio_language: "", turbo: null, fallback: "lower" };
     try {
       var raw = localStorage.getItem(PREF_KEY);
       if (raw) Object.assign(d, JSON.parse(raw));
@@ -1033,7 +1041,7 @@
   var state = {
     lang: prefs.lang === "en" ? "en" : "ar",
     urls: [], isMulti: false, isPlaylist: false,
-    info: null, maxHeight: null, lastCheckedUrl: "",
+    info: null, maxHeight: null, lastCheckedUrl: "", audioLanguages: [],
     downloading: false, jobId: null, pollTimer: null, logSeen: 0,
     ariaAvailable: false
   };
@@ -1041,6 +1049,8 @@
   var urlTa = document.getElementById("url");
   var pasteBtn = document.getElementById("pasteBtn");
   var qualitySel = document.getElementById("qualitySel");
+  var langRow = document.getElementById("langRow");
+  var audioLangSel = document.getElementById("audioLangSel");
   var cancelBtn = document.getElementById("cancelBtn");
   var audioOnlyChk = document.getElementById("audioOnly");
   var clipChk = document.getElementById("clipChk");
@@ -1172,6 +1182,31 @@
     downloadBtn.disabled = state.downloading || state._analyzing || (!audioOnlyChk.checked && !state.info && !state.isMulti);
   }
 
+  // منتقي لغة الصوت (الدبلجة): يظهر فقط عندما يحتوي الفيديو مسارات صوتية
+  // متعددة اللغات، ويختفي تماماً عند عدم توفرها.
+  function buildLanguageOptions() {
+    if (!langRow || !audioLangSel) return;
+    var list = state.audioLanguages || [];
+    audioLangSel.innerHTML = "";
+    if (list.length < 2) { langRow.classList.add("hidden"); return; }
+    list.forEach(function (L) {
+      var o = document.createElement("option");
+      o.value = L.code;
+      var nm = L.code;
+      try { nm = new Intl.DisplayNames([state.lang], { type: "language" }).get(L.code) || L.code; } catch (e) { /* ignore */ }
+      o.textContent = nm + (L.original ? " " + t("lang_original") : "");
+      audioLangSel.appendChild(o);
+    });
+    var pref = prefs.audio_language || "";
+    if (!list.some(function (L) { return L.code === pref; })) {
+      var orig = list.filter(function (L) { return L.original; });
+      pref = orig.length ? orig[0].code : list[0].code;
+    }
+    audioLangSel.value = pref;
+    audioLangSel.disabled = state.downloading;
+    langRow.classList.remove("hidden");
+  }
+
   function updateBatchUi() {
     var batch = state.isMulti || state.isPlaylist;
     engineRow.classList.toggle("hidden", audioOnlyChk.checked);
@@ -1201,6 +1236,7 @@
     langBtn.textContent = t("lang_btn");
     updateTurboLabel();
     buildQualityOptions();
+    buildLanguageOptions();
     updateClipHint();
     updateDownloadBtnLabel();
     if (!state.downloading) setStatus(t("ready"), "");
@@ -1230,16 +1266,16 @@
     if (state.downloading) return;
     if (state.isMulti) {
       if (state.lastCheckedUrl !== "") {
-        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null;
-        buildQualityOptions(); updateClipHint();
+        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null; state.audioLanguages = [];
+        buildQualityOptions(); buildLanguageOptions(); updateClipHint();
       }
       setStatus(t("detected_multi", { n: urls.length }), "accent");
       return;
     }
     if (!urls.length) {
       if (state.lastCheckedUrl !== "") {
-        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null;
-        state.isPlaylist = false; buildQualityOptions(); updateBatchUi(); updateClipHint();
+        state.lastCheckedUrl = ""; state.info = null; state.maxHeight = null; state.audioLanguages = [];
+        state.isPlaylist = false; buildQualityOptions(); buildLanguageOptions(); updateBatchUi(); updateClipHint();
       }
       setStatus(t("ready"), "");
       return;
@@ -1247,7 +1283,9 @@
     if (urls[0] !== state.lastCheckedUrl) {
       state.info = null;
       state.maxHeight = null;
+      state.audioLanguages = [];
       buildQualityOptions();
+      buildLanguageOptions();
       updateClipHint();
       setStatus(t("fetching"), "accent");
       clearTimeout(debounceTimer);
@@ -1292,7 +1330,8 @@
       if (data.type === "playlist") {
         state.isPlaylist = true;
         state.maxHeight = null;
-        buildQualityOptions(); updateBatchUi(); updateClipHint();
+        state.audioLanguages = [];
+        buildQualityOptions(); buildLanguageOptions(); updateBatchUi(); updateClipHint();
         if (manual) {
           clearLog();
           logLine(t("log_playlist", { x: String(data.title || t("untitled")).slice(0, 75) }));
@@ -1303,7 +1342,8 @@
       } else {
         state.isPlaylist = detectPlaylist(url);
         state.maxHeight = data.max_height || null;
-        buildQualityOptions(); updateBatchUi();
+        state.audioLanguages = data.audio_languages || [];
+        buildQualityOptions(); buildLanguageOptions(); updateBatchUi();
         if (data.duration) {
           clipEnd.value = fmtHMS(data.duration);
         }
@@ -1389,6 +1429,13 @@
     savePrefs();
   });
 
+  if (audioLangSel) {
+    audioLangSel.addEventListener("change", function () {
+      prefs.audio_language = audioLangSel.value;
+      savePrefs();
+    });
+  }
+
   audioOnlyChk.addEventListener("change", function () {
     prefs.audio_only = audioOnlyChk.checked;
     buildQualityOptions();
@@ -1433,6 +1480,7 @@
     urlTa.disabled = dis;
     pasteBtn.disabled = dis;
     qualitySel.disabled = dis;
+    if (audioLangSel) audioLangSel.disabled = dis;
     audioOnlyChk.disabled = dis;
     clipChk.disabled = dis;
     clipStart.disabled = dis;
@@ -1553,6 +1601,7 @@
       quality: isAudio ? 1080 : parseInt(qualitySel.value, 10),
       audio_format: qualitySel.value && AUDIO_FORMATS.some(function (f) { return f.key === qualitySel.value; })
         ? qualitySel.value : prefs.audio_format,
+      audio_language: (audioLangSel && langRow && !langRow.classList.contains("hidden")) ? (audioLangSel.value || null) : null,
       turbo: turboChk.checked && state.ariaAvailable,
       fallback: fallbackEl ? fallbackEl.value : "lower",
       clip_start: clip ? clip.start : null,
