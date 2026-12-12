@@ -943,24 +943,39 @@ def _mux_video_audio(job, cfg, url, dest_dir, ffmpeg_exe):
                     time.sleep(3)
         raise last
 
-    try:
+    v_file = None
+    if int(cfg["quality"]) >= 1440:
+        # Real >=1440p ladder: AV01 -> VP9 -> AV01 again. Egress blocks
+        # (403/bot-wall) are intermittent per request/format, so cycling
+        # codecs and retrying succeeds often where a single attempt fails.
+        # Only after the ladder is exhausted do we downgrade (logged).
+        _q = int(cfg["quality"])
+        _ladder = [
+            f"bestvideo[height>={_q}][vcodec^=av01]/bestvideo[height>={_q}]",
+            f"bestvideo[height>={_q}][vcodec^=vp09]/bestvideo[height>={_q}]",
+            f"bestvideo[height>={_q}]",
+        ]
+        _last_ex = None
+        for _chain in _ladder:
+            try:
+                v_file = _download_separate(job, url, v_dir, _chain, [f"res:{_q}"])
+                break
+            except DownloadCancelled:
+                raise
+            except Exception as _ex:
+                _last_ex = _ex
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                time.sleep(3)
+        if v_file is None:
+            _job_log(job, "[تنبيه] تعذر تحميل مسار الفيديو بدقة 4K من الخادم بعد كل المحاولات — الدمج بأعلى صيغة AVC1 متاحة (حتى 1080p) مع الصوت المدبلج")
+            _avc1_vfmt = (
+                "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
+                "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
+            )
+            v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, _avc1_vfmt, ["res:1080"]))
+    else:
         v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, vfmt, [f"res:{int(cfg['quality'])}"]))
-    except DownloadCancelled:
-        raise
-    except Exception:
-        if job.get("cancel"):
-            raise DownloadCancelled("USER_CANCELLED")
-        if int(cfg["quality"]) < 1440:
-            raise
-        # High-res (VP9/AV01) video-only download failed on this egress:
-        # downgrade the video track to the reliable AVC1 chain (max 1080p)
-        # but KEEP the dubbed audio — and log the downgrade.
-        _job_log(job, "[تنبيه] تعذر تحميل مسار الفيديو بدقة 4K من الخادم — الدمج بأعلى صيغة AVC1 متاحة (حتى 1080p) مع الصوت المدبلج")
-        _avc1_vfmt = (
-            "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
-            "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
-        )
-        v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, _avc1_vfmt, ["res:1080"]))
     a_file = _dl_retry(lambda: _download_separate(job, url, a_dir, afmt))
     stem = re.sub(r"\.f\d+[-\d]*$", "", v_file.stem) or v_file.stem
     if v_file.suffix.lower() == ".mp4" and a_file.suffix.lower() in (".m4a", ".mp4"):
@@ -1093,16 +1108,24 @@ def _download_one_item(job, cfg, url, out_dir: Path):
                     raise
                 # High-res (VP9/AV01) source failed on this egress — retry
                 # with the reliable AVC1 chain (max 1080p) and say so.
-                _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية من الخادم — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+                _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية من الخادم — إعادة المحاولة بنفس الدقة أولاً")
                 for _p in list(src_dir.iterdir()):
                     if _p.is_file():
                         try:
                             _p.unlink()
                         except OSError:
                             pass
-                raw_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
-                with yt_dlp.YoutubeDL(raw_opts) as ydl:
-                    rc = ydl.download([url])
+                time.sleep(3)
+                try:
+                    with yt_dlp.YoutubeDL(dict(raw_opts)) as ydl:
+                        rc = ydl.download([url])
+                except Exception:
+                    if job.get("cancel"):
+                        raise DownloadCancelled("USER_CANCELLED")
+                    _job_log(job, "[تنبيه] تعذرت الدقة العالية مجدداً — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+                    raw_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
+                    with yt_dlp.YoutubeDL(raw_opts) as ydl:
+                        rc = ydl.download([url])
             if job.get("cancel"):
                 raise DownloadCancelled("USER_CANCELLED")
             if rc != 0:
@@ -1190,7 +1213,23 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             # Real >=1440p (VP9/AV01) failed on this egress — retry once
             # with the reliable AVC1 chain (max 1080p) instead of failing,
             # and log the downgrade instead of silently capping quality.
-            _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية (4K) من الخادم — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+            # One immediate retry of the real high-res download first:
+            # egress blocks (403/bot-wall) are intermittent per request.
+            try:
+                time.sleep(3)
+                with yt_dlp.YoutubeDL(dict(opts)) as ydl:
+                    rc_r = ydl.download([url])
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                if rc_r == 0:
+                    got_r = _new_media_files(before, _walk_files(out_dir))
+                    if got_r and not _is_intermediate_name(got_r[0]):
+                        return got_r[:1]
+            except DownloadCancelled:
+                raise
+            except Exception:
+                pass
+            _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية (4K) من الخادم بعد المحاولات — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
             fb_opts = dict(opts)
             fb_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
             try:
