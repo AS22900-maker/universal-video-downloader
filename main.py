@@ -614,9 +614,8 @@ _INFO_CACHE = {}
 _INFO_CACHE_TTL = 600
 
 # --- Usage/error logging (privacy-safe: NO urls, titles or IPs stored) ---
-# Counters + a bounded ring buffer of classified events, also mirrored as
-# JSON lines to stdout (visible in Railway Logs). Owner reads via
-# GET /admin/stats?token=<ADMIN_TOKEN env>; disabled (404) when unset.
+# Counters + a bounded ring buffer of classified events, mirrored as
+# JSON lines to stdout (visible in Railway Logs; reviewed on demand).
 _START_TS = time.time()
 _LOG_LOCK = threading.Lock()
 _LOG_EVENTS = []
@@ -1846,17 +1845,6 @@ async def info_endpoint(payload: InfoRequest, request: Request):
         return JSONResponse(status_code=400, content={"error": str(exc)[:300]})
     _log_event("info_ok", meta={"type": data.get("type")})
     return data
-
-
-@app.get("/admin/stats")
-def admin_stats(token: str = ""):
-    import os as _os
-    _want = _os.environ.get("ADMIN_TOKEN", "").strip()
-    if not _want or token != _want:
-        raise HTTPException(status_code=404, detail="Not found")
-    with _LOG_LOCK:
-        return {"stats": dict(_STATS), "recent_events": list(_LOG_EVENTS[-60:]),
-                "started_at": int(_START_TS)}
 
 
 @app.get("/api/download")
