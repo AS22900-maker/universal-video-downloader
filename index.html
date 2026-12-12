@@ -1111,6 +1111,9 @@
       });
       qualitySel.value = AUDIO_FORMATS.some(function (f) { return f.key === prefs.audio_format; })
         ? prefs.audio_format : "mp3-128";
+    } else if (!state.info && !state.isMulti) {
+      // فارغة تماماً حتى تظهر الجودات الحقيقية للفيديو الحالي بعد التحليل
+      qualitySel.innerHTML = "";
     } else {
       var clip = clipChk.checked;
       var limit = state.maxHeight ? state.maxHeight + 15 : Infinity;
