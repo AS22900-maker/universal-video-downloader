@@ -1668,6 +1668,35 @@ def health():
     }
 
 
+@app.get("/debug-pot")
+def debug_pot(video_id: str = "dQw4w9WgXcQ", client: str = "ios"):
+    """Diagnostic: extract with one client + capture warnings (PO health)."""
+    msgs = []
+
+    class _Cap:
+        def debug(self, m):
+            msgs.append(("debug", str(m)))
+
+        def info(self, m):
+            msgs.append(("info", str(m)))
+
+        def warning(self, m):
+            msgs.append(("warning", str(m)))
+
+        def error(self, m):
+            msgs.append(("error", str(m)))
+
+    opts = _ydl_opts({"quiet": False, "no_warnings": False, "logger": _Cap()}, clients=[client])
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+        warn = [m for lv, m in msgs if lv in ("warning", "error")][:25]
+        return {"ok": True, "client": client, "formats": len((info or {}).get("formats") or []), "warnings": warn}
+    except Exception as e:
+        warn = [m for lv, m in msgs if lv in ("warning", "error")][:25]
+        return {"ok": False, "client": client, "error": str(e)[:300], "warnings": warn}
+
+
 @app.post("/api/info")
 async def info_endpoint(payload: InfoRequest, request: Request):
     _rate_limit(request, "info")
