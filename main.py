@@ -393,7 +393,7 @@ def _ydl_opts(extra=None):
     # YouTube blocks cookie-less web/web_creator/android_vr/web_embedded/
     # mweb clients from datacenter IPs ("Sign in to confirm you're not a
     # bot"). visionos ALONE bypasses the wall and returns full formats.
-    # (up to 2160p); the default tv_samsung+visionos pair fails because
+    # (up to 2160p) — the default tv_samsung+visionos pair fails because
     # tv_samsung's hard error aborts the merge. The bgutil PO-token server
     # (started in Docker CMD) supplies tokens when clients require them.
     # With server cookies (YOUTUBE_COOKIES env) the default clients give
