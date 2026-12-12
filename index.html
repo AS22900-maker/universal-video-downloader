@@ -1216,8 +1216,11 @@
       b.dataset.code = L.code;
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", isSel ? "true" : "false");
-      var nm = L.code;
-      try { nm = new Intl.DisplayNames([state.lang], { type: "language" }).get(L.code) || L.code; } catch (e) { /* ignore */ }
+      var nm = L.label || L.code;
+      try {
+        var loc = new Intl.DisplayNames([state.lang], { type: "language" }).get(L.code);
+        if (loc && loc !== L.code) nm = loc;
+      } catch (e) { /* أسماء اللغات من الخادم تبقى احتياطياً */ }
       b.textContent = nm + (L.original ? " " + t("lang_original") : "");
       b.disabled = !!state.downloading;
       b.addEventListener("click", function () {
