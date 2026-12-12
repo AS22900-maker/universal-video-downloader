@@ -839,6 +839,88 @@ def _run_ffmpeg_trim(job, cmd, timeout_sec=600):
             continue
 
 
+def _download_separate(job, url, directory, fmt, fmt_sort=None):
+    """Download a single (video-only or audio-only) format into directory."""
+    directory.mkdir(parents=True, exist_ok=True)
+    opts = _ydl_opts({
+        "outtmpl": str(directory / "%(title).80s.%(ext)s"),
+        "quiet": False,
+        "no_warnings": False,
+        "retries": 5,
+        "fragment_retries": 5,
+        "concurrent_fragment_downloads": 8,
+        "max_filesize": 1_500_000_000,
+        "progress_hooks": [_job_progress_hook(job)],
+        "logger": _JobLogger(job),
+        "format": fmt,
+    })
+    if fmt_sort:
+        opts["format_sort"] = fmt_sort
+    before = _walk_files(directory)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        rc = ydl.download([url])
+    if job.get("cancel"):
+        raise DownloadCancelled("USER_CANCELLED")
+    if rc != 0:
+        raise ValueError("فشل تحميل أحد مسارات الوسائط")
+    got = _new_media_files(before, _walk_files(directory))
+    if not got:
+        raise ValueError("لم يُنتج أي ملف")
+    return got[0]
+
+
+def _mux_video_audio(job, cfg, url, dest_dir, ffmpeg_exe):
+    """Download video-only + dubbed-audio-only separately, then mux via ffmpeg.
+
+    A merged-format download (bestvideo+bestaudio[language=X]) gets HTTP 403
+    from datacenter egress for dubbed tracks, while each track alone
+    downloads fine — so for language jobs we mux manually with ffmpeg -c copy.
+    """
+    lang = cfg.get("audio_language")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    v_dir = dest_dir / "_v"
+    a_dir = dest_dir / "_a"
+    vfmt = (
+        "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
+        "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
+    )
+    afmt = f"bestaudio[language={lang}][ext=m4a]/bestaudio[language={lang}]"
+
+    def _dl_retry(fn):
+        last = None
+        for attempt in range(2):
+            try:
+                return fn()
+            except DownloadCancelled:
+                raise
+            except Exception as ex:
+                last = ex
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                if attempt == 0:
+                    time.sleep(3)
+        raise last
+
+    v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, vfmt, [f"res:{int(cfg['quality'])}"]))
+    a_file = _dl_retry(lambda: _download_separate(job, url, a_dir, afmt))
+    stem = re.sub(r"\.f\d+[-\d]*$", "", v_file.stem) or v_file.stem
+    if v_file.suffix.lower() == ".mp4" and a_file.suffix.lower() in (".m4a", ".mp4"):
+        ext = ".mp4"
+    else:
+        ext = ".mkv"
+    merged = dest_dir / (stem + ext)
+    cmd = [ffmpeg_exe, "-y", "-i", str(v_file), "-i", str(a_file),
+           "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", str(merged)]
+    rc_code, err_text = _run_ffmpeg_trim(job, cmd, timeout_sec=900)
+    if job.get("cancel"):
+        raise DownloadCancelled("USER_CANCELLED")
+    shutil.rmtree(v_dir, ignore_errors=True)
+    shutil.rmtree(a_dir, ignore_errors=True)
+    if rc_code != 0 or not merged.exists() or merged.stat().st_size == 0:
+        raise ValueError(f"فشل دمج مسار الصوت المدبلج: {(err_text or '').strip()[-200:]}")
+    return merged
+
+
 def _download_one_item(job, cfg, url, out_dir: Path):
     """Download one single-video URL into out_dir; returns produced file paths."""
     mode = cfg["mode"]
@@ -918,25 +1000,40 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         raw_opts["max_filesize"] = 1_500_000_000
         raw_opts["outtmpl"] = str(src_dir / "%(title).80s.%(ext)s")
         raw_opts.pop("postprocessors", None)
-        if is_audio:
-            raw_opts["format"] = {
-                "m4a": "ba[ext=m4a]/ba/b",
-                "opus": "ba[ext=opus]/ba/b",
-            }.get(cfg["audio_format"], "ba/b")
-            raw_opts.pop("merge_output_format", None)
-        else:
-            raw_opts["format"] = fmt_str
-        before = _walk_files(src_dir)
-        with yt_dlp.YoutubeDL(raw_opts) as ydl:
-            rc = ydl.download([url])
-        if job.get("cancel"):
-            raise DownloadCancelled("USER_CANCELLED")
-        if rc != 0:
-            raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
-        got = _new_media_files(before, _walk_files(src_dir))
-        if not got:
-            raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
-        source = got[0]
+        source = None
+        if not is_audio and cfg.get("audio_language") and not cfg.get("_batch") and ffmpeg_exe:
+            try:
+                _job_log(job, "[نظام] تنزيل مسار الصوت المدبلج ودمجه يدوياً مع الفيديو...")
+                source = _mux_video_audio(job, cfg, url, src_dir, ffmpeg_exe)
+            except DownloadCancelled:
+                raise
+            except Exception as mux_ex:
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                _job_log(job, f"[تنبيه] فشل الدمج اليدوي — المحاولة بالطريقة المدمجة: {str(mux_ex)[:120]}")
+                source = None
+        if source is None:
+            if is_audio:
+                _lang = cfg.get("audio_language")
+                _lf = f"[language={_lang}]" if _lang else ""
+                raw_opts["format"] = {
+                    "m4a": f"ba{_lf}[ext=m4a]/ba{_lf}/ba/b",
+                    "opus": f"ba{_lf}[ext=opus]/ba{_lf}/ba/b",
+                }.get(cfg["audio_format"], f"ba{_lf}/ba/b")
+                raw_opts.pop("merge_output_format", None)
+            else:
+                raw_opts["format"] = fmt_str
+            before = _walk_files(src_dir)
+            with yt_dlp.YoutubeDL(raw_opts) as ydl:
+                rc = ydl.download([url])
+            if job.get("cancel"):
+                raise DownloadCancelled("USER_CANCELLED")
+            if rc != 0:
+                raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
+            got = _new_media_files(before, _walk_files(src_dir))
+            if not got:
+                raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
+            source = got[0]
         s_sec, e_sec = clip
         clip_dur = e_sec - s_sec
         if is_audio:
@@ -971,6 +1068,19 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             err = err_text.strip()
             raise ValueError(f"فشل قص المقطع: {err[-250:]}" if err else "فشل قص المقطع")
         return [final_path]
+
+    # Dubbed-audio video jobs (no clip): mux manually — merged-format
+    # download of dubbed tracks hits HTTP 403 on datacenter egress.
+    if not is_audio and cfg.get("audio_language") and not cfg.get("_batch") and ffmpeg_exe and not clip:
+        try:
+            _job_log(job, "[نظام] تنزيل مسار الصوت المدبلج ودمجه يدوياً مع الفيديو...")
+            return [_mux_video_audio(job, cfg, url, out_dir, ffmpeg_exe)]
+        except DownloadCancelled:
+            raise
+        except Exception as mux_ex:
+            if job.get("cancel"):
+                raise DownloadCancelled("USER_CANCELLED")
+            _job_log(job, f"[تنبيه] فشل الدمج اليدوي — المحاولة بالطريقة المدمجة: {str(mux_ex)[:120]}")
 
     # Normal path (clip via download_ranges when >20 min or duration unknown)
     opts["format"] = fmt_str
