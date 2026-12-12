@@ -732,6 +732,7 @@
         try {
           if (!window.google || !google.ima) return;
           stopVideoAd();
+          wrap.classList.remove("hidden");
           imaContainer = new google.ima.AdDisplayContainer(document.getElementById("videoAdSlot"), vid);
           imaContainer.initialize();
           var loader = new google.ima.AdsLoader(imaContainer);
@@ -743,7 +744,7 @@
               imaManager.addEventListener(google.ima.AdEvent.Type.CONTENT_RESUME_REQUESTED, function () { wrap.classList.add("hidden"); });
               imaManager.addEventListener(google.ima.AdEvent.Type.ALL_ADS_COMPLETED, function () { wrap.classList.add("hidden"); });
               imaManager.addEventListener(google.ima.AdEvent.Type.AD_ERROR, function () { wrap.classList.add("hidden"); });
-              imaManager.init(vid.clientWidth || 480, vid.clientHeight || 270, google.ima.ViewMode.NORMAL);
+              imaManager.init(480, 270, google.ima.ViewMode.NORMAL);
               imaManager.start();
             } catch (err) { wrap.classList.add("hidden"); }
           });
