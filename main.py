@@ -1888,6 +1888,30 @@ def health():
     }
 
 
+@app.get("/robots.txt")
+def robots_txt(request: Request):
+    from fastapi.responses import PlainTextResponse
+    base = str(request.base_url).rstrip("/")
+    body = f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
+    return PlainTextResponse(body)
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml(request: Request):
+    from fastapi.responses import PlainTextResponse
+    import datetime as _dt
+    base = str(request.base_url).rstrip("/")
+    today = _dt.date.today().isoformat()
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{base}/</loc><lastmod>{today}</lastmod>"
+        "<changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
+        "</urlset>\n"
+    )
+    return PlainTextResponse(body, media_type="application/xml")
+
+
 @app.post("/api/info")
 async def info_endpoint(payload: InfoRequest, request: Request):
     _rate_limit(request, "info")
