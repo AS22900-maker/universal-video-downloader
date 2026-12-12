@@ -165,7 +165,7 @@
     font-family:Inter,"Segoe UI",sans-serif; direction:ltr; text-align:left;
   }
   textarea#url::placeholder{color:#94a3b8}
-  select#qualitySel{flex:1; min-width:0; height:48px; padding:0 12px; cursor:pointer; font-weight:700; color:var(--text)}
+  select#qualitySel, select#audioLangSel{flex:1; min-width:0; height:48px; padding:0 12px; cursor:pointer; font-weight:700; color:var(--text)}
   .options{
     background:transparent; border:none; border-top:1px solid var(--line);
     border-radius:0; padding:14px 0 0; margin-top:18px;
@@ -211,6 +211,13 @@
     width:108px; height:42px; padding:0 8px; text-align:center;
     font-family:Inter,sans-serif; font-size:13.5px; font-weight:700; direction:ltr;
   }
+  .segtime{display:inline-flex; align-items:center; direction:ltr}
+  .segsep{font-weight:800; color:var(--muted); padding:0 2px; user-select:none}
+  .seg{
+    width:56px; height:42px; padding:0 4px; text-align:center;
+    font-family:Inter,sans-serif; font-size:14px; font-weight:700; direction:ltr;
+  }
+  .seg::placeholder{color:#94a3b8}
   .fallbackbox{display:inline-flex; align-items:center; gap:16px; flex-wrap:wrap}
   .btnrow{flex-wrap:wrap}
   #checkBtn{width:132px}
@@ -356,7 +363,7 @@
     .lbl{font-size:14.5px}
     textarea#url{min-height:54px; font-size:14px}
     .row.urlrow{flex-wrap:wrap}
-    select#qualitySel{height:52px; font-size:14.5px}
+    select#qualitySel, select#audioLangSel{height:52px; font-size:14.5px}
     .btn{height:50px; font-size:14.5px}
     .chk{font-size:14.5px; padding:8px 2px}
     .chk input[type="checkbox"].switch{width:48px; height:28px}
@@ -364,6 +371,7 @@
     .chk input[type="checkbox"].switch:checked::after{transform:translateX(20px)}
     .clipbox{flex:1 1 100%}
     .timein{flex:1; min-width:104px; height:48px; font-size:14px}
+    .seg{flex:none; width:58px; height:48px; font-size:15px}
     .logbox{height:104px}
     .grid4,.grid3{grid-template-columns:1fr}
     .foot-grid{grid-template-columns:1fr; gap:24px}
@@ -450,8 +458,8 @@
         <label class="chk"><input type="checkbox" class="switch" id="audioOnly"> <span data-i18n="audio_only">صوت فقط</span></label>
         <label class="chk"><input type="checkbox" class="switch" id="clipChk"> <span data-i18n="clip_chk">اقتطاع فترة زمنية محددة:</span></label>
         <span id="clipBox" class="clipbox hidden">
-          <span data-i18n="from">من:</span><input type="text" id="clipStart" class="timein" value="00:00:00" dir="ltr" inputmode="numeric" autocomplete="off">
-          <span data-i18n="to">إلى:</span><input type="text" id="clipEnd" class="timein" value="00:01:00" dir="ltr" inputmode="numeric" autocomplete="off">
+          <span data-i18n="from">من:</span><span class="segtime" dir="ltr"><input type="text" class="seg" data-for="clipStart" data-part="0" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="HH"><span class="segsep">:</span><input type="text" class="seg" data-for="clipStart" data-part="1" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="MM"><span class="segsep">:</span><input type="text" class="seg" data-for="clipStart" data-part="2" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="SS"></span><input type="text" id="clipStart" class="hidden" value="00:00:00" tabindex="-1" aria-hidden="true">
+          <span data-i18n="to">إلى:</span><span class="segtime" dir="ltr"><input type="text" class="seg" data-for="clipEnd" data-part="0" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="HH"><span class="segsep">:</span><input type="text" class="seg" data-for="clipEnd" data-part="1" value="01" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="MM"><span class="segsep">:</span><input type="text" class="seg" data-for="clipEnd" data-part="2" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="SS"></span><input type="text" id="clipEnd" class="hidden" value="00:01:00" tabindex="-1" aria-hidden="true">
           <span id="clipHint"></span>
         </span>
       </div>
@@ -1345,7 +1353,7 @@
         state.audioLanguages = data.audio_languages || [];
         buildQualityOptions(); buildLanguageOptions(); updateBatchUi();
         if (data.duration) {
-          clipEnd.value = fmtHMS(data.duration);
+          setClipFromSeconds("clipEnd", data.duration);
         }
         updateClipHint();
         if (manual) {
@@ -1449,12 +1457,67 @@
     updateClipHint();
   });
 
-  [clipStart, clipEnd].forEach(function (inp) {
-    inp.addEventListener("blur", function () {
-      var v = parseTime(inp.value);
-      if (v !== null) inp.value = fmtHMS(v);
+  // حقول وقت مجزأة (ساعات:دقائق:ثوانٍ): بنية الحقل ثابتة لا تُحذف —
+  // النقر يحدد الخانة، كتابة رقمين تنتقل للتي بعدها، الأسهم ↑/↓ تزيد/تنقص.
+  function clipSegs(which) {
+    return Array.prototype.slice.call(document.querySelectorAll('.seg[data-for="' + which + '"]'));
+  }
+  function clampSegValue(seg) {
+    var v = parseInt((seg.value || "").replace(/\D/g, "") || "0", 10);
+    if (isNaN(v)) v = 0;
+    var max = seg.dataset.part === "0" ? 99 : 59;
+    return v > max ? max : v;
+  }
+  function syncClipHidden(which) {
+    var inp = document.getElementById(which);
+    if (!inp) return;
+    inp.value = clipSegs(which).map(function (s) { return String(clampSegValue(s)).padStart(2, "0"); }).join(":");
+  }
+  function setClipFromSeconds(which, sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var parts = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map(function (v) { return String(v).padStart(2, "0"); });
+    clipSegs(which).forEach(function (s, i) { s.value = parts[i] || "00"; });
+    syncClipHidden(which);
+  }
+  clipSegs("clipStart").concat(clipSegs("clipEnd")).forEach(function (seg) {
+    var which = seg.dataset.for;
+    var idx = Number(seg.dataset.part);
+    seg.addEventListener("focus", function () { seg.select(); });
+    seg.addEventListener("input", function () {
+      var clean = seg.value.replace(/\D/g, "").slice(0, 2);
+      if (idx > 0 && clean.length === 2) clean = String(Math.min(59, parseInt(clean, 10))).padStart(2, "0");
+      seg.value = clean;
+      syncClipHidden(which);
+      if (clean.length === 2) {
+        var next = clipSegs(which)[idx + 1];
+        if (next) next.focus();
+      }
+    });
+    seg.addEventListener("blur", function () {
+      seg.value = String(clampSegValue(seg)).padStart(2, "0");
+      syncClipHidden(which);
+    });
+    seg.addEventListener("keydown", function (ev) {
+      var segs = clipSegs(which);
+      if (ev.key === "Backspace" && seg.value === "") {
+        ev.preventDefault();
+        if (segs[idx - 1]) { segs[idx - 1].focus(); }
+      } else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+        ev.preventDefault();
+        var d = ev.key === "ArrowUp" ? 1 : -1;
+        var max = idx === 0 ? 99 : 59;
+        seg.value = String(Math.max(0, Math.min(max, clampSegValue(seg) + d))).padStart(2, "0");
+        syncClipHidden(which);
+        seg.select();
+      } else if (ev.key === "ArrowLeft" && seg.selectionStart === 0) {
+        if (segs[idx - 1]) { ev.preventDefault(); segs[idx - 1].focus(); }
+      } else if (ev.key === "ArrowRight" && seg.selectionStart === seg.value.length) {
+        if (segs[idx + 1]) { ev.preventDefault(); segs[idx + 1].focus(); }
+      }
     });
   });
+  syncClipHidden("clipStart");
+  syncClipHidden("clipEnd");
 
   turboChk.addEventListener("change", function () {
     prefs.turbo = turboChk.checked;
@@ -1485,6 +1548,7 @@
     clipChk.disabled = dis;
     clipStart.disabled = dis;
     clipEnd.disabled = dis;
+    document.querySelectorAll(".clipbox .seg").forEach(function (s) { s.disabled = dis; });
     checkBtn.disabled = dis;
     document.querySelectorAll('input[name="fallback"]').forEach(function (r) { r.disabled = dis; });
     updateTurboLabel();
