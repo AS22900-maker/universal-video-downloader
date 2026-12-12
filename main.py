@@ -693,8 +693,8 @@ def _video_format_opts(target, batch, fallback):
     # from datacenter IPs, while AV01/VP9 URLs often 403 there and yt-dlp
     # then falls back to an audio-only file. Full chain keeps fallbacks.
     return (
-        "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]"
-        "/bestvideo[ext=mp4]+bestaudio"
+        "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]+bestaudio[ext=m4a]"
+        "/bestvideo[ext=mp4][protocol!=m3u8_native]+bestaudio"
         "/bestvideo*+bestaudio/best"
     ), [f"res:{int(target)}"]
 
@@ -845,8 +845,12 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         fmt_str, fmt_sort = _video_format_opts(cfg["quality"], cfg.get("_batch", False), cfg.get("fallback", "lower"))
         pps = None
 
-    local_clip = bool(clip and duration and 0 < duration <= 1200)
+    # Always trim locally (full source + ffmpeg trim): the download_ranges
+    # path delegates downloading to ffmpeg itself, which hangs/403s and
+    # ignores cancellation on some formats. Local path is slower for very
+    # long sources but reliable and cancel-responsive throughout.
     ffmpeg_exe = _find_ffmpeg()
+    local_clip = bool(clip and ffmpeg_exe)
 
     if local_clip and not ffmpeg_exe:
         raise ValueError("أداة ffmpeg مطلوبة لإتمام عملية الاقتطاع وهي غير متوفرة على الخادم")
@@ -883,6 +887,7 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         src_dir = out_dir / "_src"
         src_dir.mkdir(parents=True, exist_ok=True)
         raw_opts = dict(opts)
+        raw_opts["max_filesize"] = 1_500_000_000
         raw_opts["outtmpl"] = str(src_dir / "%(title).80s.%(ext)s")
         raw_opts.pop("postprocessors", None)
         if is_audio:
@@ -947,6 +952,10 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         s_sec, e_sec = clip
         opts["download_ranges"] = download_range_func(None, [(s_sec, e_sec)])
         opts["force_keyframes_at_cuts"] = False
+        # Fail fast so the local-trim fallback engages instead of hanging
+        # in long retry loops (which also ignore cancellation).
+        opts["retries"] = 2
+        opts["fragment_retries"] = 2
     before = _walk_files(out_dir)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
