@@ -782,6 +782,35 @@ def _new_media_files(before, after):
     return sorted(out, key=lambda p: p.stat().st_size, reverse=True)
 
 
+def _run_ffmpeg_trim(job, cmd, timeout_sec=600):
+    """Run an ffmpeg trim that stays responsive to cancellation.
+
+    Polls every 2s: kills ffmpeg immediately when the user cancels
+    (instead of blocking up to the full subprocess timeout), and
+    enforces an overall deadline. Returns (returncode, stderr_text).
+    """
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.time() + timeout_sec
+    while True:
+        if job.get("cancel"):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise DownloadCancelled("USER_CANCELLED")
+        try:
+            _, err = proc.communicate(timeout=2)
+            return proc.returncode, (err or b"").decode("utf-8", errors="ignore")
+        except subprocess.TimeoutExpired:
+            if time.time() > deadline:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                raise ValueError("انتهت مهلة معالجة المقطع — جرّب مقطعاً أقصر")
+            continue
+
+
 def _download_one_item(job, cfg, url, out_dir: Path):
     """Download one single-video URL into out_dir; returns produced file paths."""
     mode = cfg["mode"]
@@ -901,12 +930,12 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
                    "-c", "copy", "-avoid_negative_ts", "make_zero", str(out_dir / source.name)]
         final_path = Path(cmd[-1])
-        proc = subprocess.run(cmd, capture_output=True, timeout=900)
+        rc_code, err_text = _run_ffmpeg_trim(job, cmd)
         if job.get("cancel"):
             raise DownloadCancelled("USER_CANCELLED")
         shutil.rmtree(src_dir, ignore_errors=True)
-        if proc.returncode != 0 or not final_path.exists() or final_path.stat().st_size == 0:
-            err = (proc.stderr or b"").decode("utf-8", errors="ignore").strip()
+        if rc_code != 0 or not final_path.exists() or final_path.stat().st_size == 0:
+            err = err_text.strip()
             raise ValueError(f"فشل قص المقطع: {err[-250:]}" if err else "فشل قص المقطع")
         return [final_path]
 
@@ -919,12 +948,66 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         opts["download_ranges"] = download_range_func(None, [(s_sec, e_sec)])
         opts["force_keyframes_at_cuts"] = False
     before = _walk_files(out_dir)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        rc = ydl.download([url])
-    if job.get("cancel"):
-        raise DownloadCancelled("USER_CANCELLED")
-    if rc != 0:
-        raise ValueError("فشل التحميل لهذا الرابط — قد يحظر الموقع التنزيل المباشر")
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            rc = ydl.download([url])
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        if rc != 0:
+            raise ValueError("فشل التحميل لهذا الرابط — قد يحظر الموقع التنزيل المباشر")
+    except DownloadCancelled:
+        raise
+    except Exception as dl_ex:
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        if not (clip and download_range_func is not None):
+            raise
+        # download_ranges failed (often ffmpeg opening the CDN URL -> 403):
+        # fall back to downloading the full source and trimming locally.
+        _job_log(job, "[تنبيه] فشل قص النطاقات — إعادة المحاولة بالقص المحلي الكامل")
+        src_dir = out_dir / "_src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        raw_opts = dict(opts)
+        raw_opts.pop("download_ranges", None)
+        raw_opts.pop("force_keyframes_at_cuts", None)
+        raw_opts.pop("postprocessors", None)
+        raw_opts["outtmpl"] = str(src_dir / "%(title).80s.%(ext)s")
+        before_src = _walk_files(src_dir)
+        with yt_dlp.YoutubeDL(raw_opts) as ydl:
+            rc2 = ydl.download([url])
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        if rc2 != 0:
+            raise dl_ex
+        got_src = _new_media_files(before_src, _walk_files(src_dir))
+        if not got_src:
+            raise dl_ex
+        source = got_src[0]
+        s_sec, e_sec = clip
+        clip_dur = e_sec - s_sec
+        if is_audio:
+            key = cfg["audio_format"]
+            if key in ("mp3-320", "mp3-192", "mp3-128"):
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "libmp3lame", "-b:a", key.split("-")[1] + "k", str(out_dir / (source.stem + ".mp3"))]
+            elif key == "flac":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "flac", str(out_dir / (source.stem + ".flac"))]
+            elif key == "wav":
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "pcm_s16le", str(out_dir / (source.stem + ".wav"))]
+            else:
+                cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                       "-vn", "-c:a", "copy", str(out_dir / source.name)]
+        else:
+            cmd = [ffmpeg_exe, "-y", "-ss", str(s_sec), "-i", str(source), "-t", str(clip_dur),
+                   "-c", "copy", "-avoid_negative_ts", "make_zero", str(out_dir / source.name)]
+        final_path = Path(cmd[-1])
+        rc_code, err_text = _run_ffmpeg_trim(job, cmd)
+        shutil.rmtree(src_dir, ignore_errors=True)
+        if rc_code != 0 or not final_path.exists() or final_path.stat().st_size == 0:
+            raise dl_ex
+        return [final_path]
     got = _new_media_files(before, _walk_files(out_dir))
     if not got:
         raise ValueError("لم يُنتج أي ملف لهذا الرابط")
