@@ -76,6 +76,39 @@ Blueprint). The Docker image installs FFmpeg automatically.
 Free instances sleep when idle, so the first request after a pause
 can take ~1 minute to wake up.
 
+### Railway
+
+The production service builds the same `Dockerfile` from the GitHub repo
+(`AS22900-maker/universal-video-downloader`, branch `main`, root
+directory `/`). Settings that keep deploys healthy there:
+
+- **Healthcheck Path: `/health`** — Railway only routes traffic to a new
+  replica once the app actually serves; deploys no longer go live on a
+  bare open port.
+- **One heavy job at a time.** Jobs share a single slot (`_JOB_SLOTS`);
+  extra jobs queue instead of running in parallel. On the Trial/Hobby
+  plan the replica is capped at 1GB RAM / 2 vCPU, and parallel
+  yt-dlp+ffmpeg work OOM-kills the server. All download paths share one
+  per-file cap (`MAX_FILE_MB`, default 250MB); new jobs are refused with
+  503 when the ephemeral disk has under 512MB free (`disk_free_mb` is
+  reported by `/health`).
+- **Dependencies are pinned** (`requirements.txt` exact versions; the
+  bgutil server is cloned at tag `2.0.2`) so a cache-miss rebuild cannot
+  silently pull an incompatible upstream release.
+- Optional env vars:
+  - `YOUTUBE_COOKIES` — Netscape `cookies.txt` content from a logged-in
+    YouTube session. Strongly recommended on datacenter IPs: without it,
+    YouTube intermittently answers some links with "Sign in to confirm
+    you're not a bot" no matter which player client is tried.
+  - `USE_WARP_PROXY=1` — route yt-dlp egress through the bundled
+    Cloudflare WARP userspace tunnel (opt-in; adds boot time and its UDP
+    path is throttled on Railway, so it is off by default).
+  - `MAX_FILE_MB` — raise the per-file cap only on hosts with disk
+    headroom.
+- Trial workspaces run on a usage credit with a time limit; when either
+  runs out Railway suspends the service until the plan is upgraded —
+  that is a billing state, not an app crash (check the dashboard header).
+
 ### Cloudflare
 
 Cloudflare Workers cannot run Python/yt-dlp/FFmpeg binaries, so the

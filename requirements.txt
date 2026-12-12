@@ -1,7 +1,7 @@
-fastapi>=0.115
-uvicorn[standard]>=0.30
-yt-dlp>=2024.12.1
-curl-cffi>=0.7
-httpx>=0.27
-bgutil-ytdlp-pot-provider
-yt-dlp-ejs
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+yt-dlp==2026.12.06
+curl-cffi==0.17.0
+httpx==0.29.0
+bgutil-ytdlp-pot-provider==2.0.2
+yt-dlp-ejs==0.9.0

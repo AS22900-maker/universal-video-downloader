@@ -11,6 +11,7 @@ import itertools
 import importlib
 import ipaddress
 import mimetypes
+import os
 import re
 import shutil
 import socket
@@ -40,7 +41,12 @@ except Exception:  # pragma: no cover
 
 BASE = Path(__file__).resolve().parent
 STATIC_DIR = BASE / "static" if (BASE / "static").is_dir() else BASE
-MAX_FILESIZE = 250 * 1024 * 1024
+# Single per-file cap used by EVERY download path (jobs, clips, separate
+# tracks, legacy endpoint). The web container has ~1GB RAM and limited
+# ephemeral disk, so the old 1.5GB overrides on clip/separate paths could
+# fill the disk / OOM-kill the whole server mid-job. Override with
+# MAX_FILE_MB only on hosts with real disk headroom.
+MAX_FILESIZE = int(os.environ.get("MAX_FILE_MB", "250")) * 1024 * 1024
 MAX_DURATION = 4 * 3600
 RATE_LIMITS = {"info": (30, 60), "download": (10, 60)}  # (requests, window seconds) per IP
 _hits = {}
@@ -697,6 +703,15 @@ def _lookup_codecs(url: str, fid: str):
 
 
 def _download_sync(url: str, requested: str):
+    # Legacy single-file endpoint shares the one-heavy-job slot with jobs.
+    _JOB_SLOTS.acquire()
+    try:
+        return _download_sync_inner(url, requested)
+    finally:
+        _JOB_SLOTS.release()
+
+
+def _download_sync_inner(url: str, requested: str):
     tmpdir = Path(tempfile.mkdtemp(prefix="udl-"))
     opts = _ydl_opts({
         "outtmpl": str(tmpdir / "%(title).80s.%(ext)s"),
@@ -764,6 +779,13 @@ def _cleanup(path: Path):
 
 _jobs = {}
 _jobs_lock = threading.Lock()
+
+# Exactly one heavy job at a time on the small web container (Railway plan
+# caps the replica at 1GB RAM). Parallel jobs each spawn yt-dlp + ffmpeg /
+# aria2 and together OOM-kill the whole server process — the site then
+# "breaks" mid-download until Railway restarts it. Extra jobs wait here
+# (in their own worker thread) instead of running concurrently.
+_JOB_SLOTS = threading.Semaphore(1)
 
 
 def _fmt_hms(sec):
@@ -1044,8 +1066,8 @@ def _download_separate(job, url, directory, fmt, fmt_sort=None):
         "no_warnings": False,
         "retries": 5,
         "fragment_retries": 5,
-        "concurrent_fragment_downloads": 8,
-        "max_filesize": 1_500_000_000,
+        "concurrent_fragment_downloads": 4,
+        "max_filesize": MAX_FILESIZE,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
         "format": fmt,
@@ -1210,7 +1232,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         "no_warnings": False,
         "retries": 5,
         "fragment_retries": 5,
-        "concurrent_fragment_downloads": 8,
+        "concurrent_fragment_downloads": 4,
         "merge_output_format": "mp4/mkv" if not is_audio else None,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
@@ -1238,7 +1260,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         src_dir = out_dir / "_src"
         src_dir.mkdir(parents=True, exist_ok=True)
         raw_opts = dict(opts)
-        raw_opts["max_filesize"] = 1_500_000_000
+        raw_opts["max_filesize"] = MAX_FILESIZE
         raw_opts["outtmpl"] = str(src_dir / "%(title).80s.%(ext)s")
         raw_opts.pop("postprocessors", None)
         source = None
@@ -1487,6 +1509,9 @@ def _job_worker(job_id):
         return
     cfg = job["cfg"]
     jobdir = Path(job["dir"])
+    if not _JOB_SLOTS.acquire(blocking=False):
+        _job_log(job, "[نظام] الخادم مشغول بمهمة أخرى — هذه المهمة في الانتظار ودورها قادم تلقائياً")
+        _JOB_SLOTS.acquire()
     try:
         _job_log(job, "[تحضير] جاري تجهيز واستخراج بيانات الروابط...")
         queue = []  # (url, playlist_title|None)
@@ -1628,6 +1653,7 @@ def _job_worker(job_id):
     finally:
         with _jobs_lock:
             job["finished_at"] = time.time()
+        _JOB_SLOTS.release()
 
 
 def _prune_old_jobs():
@@ -1679,6 +1705,17 @@ async def create_job(payload: JobRequest, request: Request):
         clip = (s_sec, e_sec)
 
     _rate_limit(request, "download")
+    # Refuse new work instead of corrupting jobs when the ephemeral disk
+    # is nearly full (a full disk previously surfaced as opaque failures
+    # and could wedge the server). One 250MB file + merge copy fits in
+    # the 512MB headroom required here.
+    try:
+        if shutil.disk_usage(tempfile.gettempdir()).free < 512 * 1024 * 1024:
+            raise HTTPException(status_code=503, detail="مساحة تخزين الخادم ممتلئة مؤقتاً — حاول بعد قليل")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     _prune_old_jobs()
     job_id = uuid.uuid4().hex
     jobdir = Path(tempfile.mkdtemp(prefix="udl-job-"))
@@ -1785,11 +1822,16 @@ def home():
 
 @app.get("/health")
 def health():
+    try:
+        disk_free_mb = shutil.disk_usage(tempfile.gettempdir()).free // (1024 * 1024)
+    except Exception:
+        disk_free_mb = None
     return {
         "status": "ok",
         "yt_dlp": yt_dlp.version.__version__,
         "ffmpeg": bool(_find_ffmpeg()),
         "aria2": _aria2c_available(),
+        "disk_free_mb": disk_free_mb,
     }
 
 
@@ -1831,6 +1873,13 @@ async def info_endpoint(payload: InfoRequest, request: Request):
     except HTTPException:
         raise
     except Exception as exc:  # yt-dlp errors carry user-readable messages
+        if _is_bot_error(exc):
+            # Raw yt-dlp text ("Sign in to confirm you're not a bot...") reads
+            # like the site itself is broken. Name the real cause instead:
+            # YouTube throttles this server's datacenter IP for this link.
+            return JSONResponse(status_code=400, content={
+                "error": "يوتيوب يحظر طلبات هذا الخادم حالياً لهذا الرابط (حماية ضد البوتات تجاه عناوين مراكز البيانات). "
+                         "جرّب رابطاً آخر، أو أعد المحاولة بعد بضع دقائق."})
         return JSONResponse(status_code=400, content={"error": str(exc)[:300]})
     return data
 
