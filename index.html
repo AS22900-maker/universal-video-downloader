@@ -1445,7 +1445,8 @@
       progressFill.classList.add("indet");
       progressFill.style.width = "";
     } else {
-      if (typeof stopVideoAd === "function") stopVideoAd();
+      // إعلان الفيديو لا يُخفى عند انتهاء التحميل — يبقى ظاهراً ومشغّلاً
+      // (Loop) طوال الجلسة، ويتحدث بإعلان جديد مع كل تحميل قادم.
       progressWrap.classList.add("hidden");
       progressFill.classList.remove("indet");
       progressFill.style.width = "0";
