@@ -7,6 +7,13 @@ RUN apt-get update \
  && rm /tmp/node.tar.xz \
  && rm -rf /var/lib/apt/lists/*
 
+# Deno JS runtime (preferred by yt-dlp-ejs for YouTube JS challenges)
+RUN curl -fsSL https://dl.deno.land/release/v2.1.4/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip \
+ && python3 -m zipfile -e /tmp/deno.zip /usr/local/bin/ \
+ && chmod +x /usr/local/bin/deno \
+ && rm /tmp/deno.zip \
+ && deno --version
+
 # bgutil PO-token server (used by the yt-dlp plugin for YouTube datacenter IPs)
 RUN git clone --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
  && cd /opt/bgutil/server && npm ci --no-audit --no-fund && npx tsc
