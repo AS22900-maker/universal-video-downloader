@@ -1246,6 +1246,12 @@
     fallbackBox.classList.toggle("hidden", !(batch && !audioOnlyChk.checked));
   }
 
+  // تصفير وقت الاقتطاع مع كل رابط جديد حتى لا تبقى قيم فيديو سابق بالخطأ
+  function resetClipTimes() {
+    clipStart.value = "00:00:00";
+    clipEnd.value = "00:00:00";
+  }
+
   function updateClipHint() {
     if (clipChk.checked && state.info && state.info.duration) {
       clipHint.textContent = t("clip_hint", { dur: fmtHMS(state.info.duration) });
@@ -1317,6 +1323,7 @@
       state.info = null;
       state.maxHeight = null;
       state.audioLanguages = [];
+      resetClipTimes();
       buildQualityOptions();
       buildLanguageOptions();
       updateClipHint();
@@ -1358,6 +1365,7 @@
     buildQualityOptions();
     setStatus(t("fetching"), "accent");
     return fetchInfo(url).then(function (data) {
+      var _prevChecked = state.lastCheckedUrl;
       state.lastCheckedUrl = url;
       state.info = data;
       if (data.type === "playlist") {
@@ -1377,9 +1385,7 @@
         state.maxHeight = data.max_height || null;
         state.audioLanguages = data.audio_languages || [];
         buildQualityOptions(); buildLanguageOptions(); updateBatchUi();
-        if (data.duration) {
-          clipEnd.value = fmtHMS(data.duration);
-        }
+        if (_prevChecked !== url) resetClipTimes();
         updateClipHint();
         if (manual) {
           clearLog();
