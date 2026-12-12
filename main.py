@@ -1892,6 +1892,8 @@ def health():
 def robots_txt(request: Request):
     from fastapi.responses import PlainTextResponse
     base = str(request.base_url).rstrip("/")
+    if base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
     body = f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
     return PlainTextResponse(body)
 
@@ -1901,6 +1903,8 @@ def sitemap_xml(request: Request):
     from fastapi.responses import PlainTextResponse
     import datetime as _dt
     base = str(request.base_url).rstrip("/")
+    if base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
     today = _dt.date.today().isoformat()
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
