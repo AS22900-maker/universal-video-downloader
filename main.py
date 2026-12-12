@@ -379,14 +379,39 @@ def _cookie_file():
     import hashlib as _hashlib
     digest = _hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
     _desired = raw if raw.startswith("#") else ("# Netscape HTTP Cookie File\n" + raw)
+
+    def _parse_cookies(_txt):
+        _out = {}
+        for _ln in _txt.splitlines():
+            _body = _ln[len("#HttpOnly_"):] if _ln.startswith("#HttpOnly_") else _ln
+            if not _body or _body.startswith("#"):
+                continue
+            _parts = _body.split("\t")
+            if len(_parts) >= 7:
+                _out[(_parts[0].lstrip("."), _parts[5], _parts[2])] = _ln
+        return _out
+
     try:
-        path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
-        # Self-heal: yt-dlp rewrites the cookiefile after each run and can
-        # drop LOGIN_INFO; restore the env copy whenever content differs.
-        if (_COOKIE_FILE and _COOKIE_HASH == digest and path.exists()
-                and path.read_text(encoding="utf-8", errors="ignore") == _desired):
-            return _COOKIE_FILE
-        path.write_text(_desired, encoding="utf-8")
+        # Prefer a persistent volume when mounted; otherwise temp dir.
+        _vol = Path("/data")
+        path = (_vol / "yt_cookies.txt") if _vol.is_dir() else (Path(tempfile.gettempdir()) / "yt_cookies.txt")
+        # Merge: env snapshot is the base; cookies yt-dlp rotated/saved on
+        # previous runs overlay it (fresher SIDCC/SID), while LOGIN_INFO
+        # from env survives if a re-save dropped it.
+        _merged = _parse_cookies(_desired)
+        try:
+            if path.exists():
+                for _k, _v in _parse_cookies(path.read_text(encoding="utf-8", errors="ignore")).items():
+                    _merged[_k] = _v
+        except Exception:
+            pass
+        _content = "# Netscape HTTP Cookie File\n" + "\n".join(_merged.values()) + "\n"
+        try:
+            if not (path.exists() and path.read_text(encoding="utf-8", errors="ignore") == _content):
+                path.write_text(_content, encoding="utf-8")
+        except Exception:
+            path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
+            path.write_text(_content, encoding="utf-8")
         _COOKIE_FILE = str(path)
         _COOKIE_HASH = digest
         return _COOKIE_FILE
