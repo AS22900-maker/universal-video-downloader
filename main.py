@@ -450,6 +450,13 @@ def _ydl_opts(extra=None, clients=None):
     cookie_file = _cookie_file()
     if cookie_file:
         opts["cookiefile"] = cookie_file
+        if clients:
+            # Authenticated cycle still varies clients (authed defaults can
+            # crash/fail on some videos; visionos-first is the reliable one).
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+            if clients == ["web"]:
+                opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
+                opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
     else:
         opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
         if clients == ["web"]:
@@ -549,12 +556,24 @@ def _extract_info_sync_raw(url: str):
         _sample_max = None
         _sample_heights = []
         try:
-            _first_url = clean_entries[0]["url"] if clean_entries else None
-            if _first_url:
-                _sample = _extract_info_sync_raw(_first_url)
+            _try_urls = []
+            for _e in clean_entries[:3]:
+                _eu = _e.get("url")
+                if _eu and _eu not in _try_urls:
+                    _try_urls.append(_eu)
+            _seen_h = set()
+            for _su in _try_urls:
+                try:
+                    _sample = _extract_info_sync_raw(_su)
+                except Exception:
+                    continue
                 if _sample.get("type") == "video":
-                    _sample_max = _sample.get("max_height")
-                    _sample_heights = _sample.get("available_heights") or []
+                    _mh = _sample.get("max_height")
+                    if _mh and (_sample_max is None or _mh > _sample_max):
+                        _sample_max = _mh
+                    for _h in (_sample.get("available_heights") or []):
+                        _seen_h.add(_h)
+            _sample_heights = sorted(_seen_h, reverse=True)
         except Exception:
             pass
         return {
