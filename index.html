@@ -211,13 +211,7 @@
     width:108px; height:42px; padding:0 8px; text-align:center;
     font-family:Inter,sans-serif; font-size:13.5px; font-weight:700; direction:ltr;
   }
-  .segtime{display:inline-flex; align-items:center; direction:ltr}
-  .segsep{font-weight:800; color:var(--muted); padding:0 2px; user-select:none}
-  .seg{
-    width:56px; height:42px; padding:0 4px; text-align:center;
-    font-family:Inter,sans-serif; font-size:14px; font-weight:700; direction:ltr;
-  }
-  .seg::placeholder{color:#94a3b8}
+  .timein::placeholder{color:#94a3b8}
   .fallbackbox{display:inline-flex; align-items:center; gap:16px; flex-wrap:wrap}
   .btnrow{flex-wrap:wrap}
   #checkBtn{width:132px}
@@ -371,7 +365,6 @@
     .chk input[type="checkbox"].switch:checked::after{transform:translateX(20px)}
     .clipbox{flex:1 1 100%}
     .timein{flex:1; min-width:104px; height:48px; font-size:14px}
-    .seg{flex:none; width:58px; height:48px; font-size:15px}
     .logbox{height:104px}
     .grid4,.grid3{grid-template-columns:1fr}
     .foot-grid{grid-template-columns:1fr; gap:24px}
@@ -458,8 +451,8 @@
         <label class="chk"><input type="checkbox" class="switch" id="audioOnly"> <span data-i18n="audio_only">صوت فقط</span></label>
         <label class="chk"><input type="checkbox" class="switch" id="clipChk"> <span data-i18n="clip_chk">اقتطاع فترة زمنية محددة:</span></label>
         <span id="clipBox" class="clipbox hidden">
-          <span data-i18n="from">من:</span><span class="segtime" dir="ltr"><input type="text" class="seg" data-for="clipStart" data-part="0" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="HH"><span class="segsep">:</span><input type="text" class="seg" data-for="clipStart" data-part="1" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="MM"><span class="segsep">:</span><input type="text" class="seg" data-for="clipStart" data-part="2" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="SS"></span><input type="text" id="clipStart" class="hidden" value="00:00:00" tabindex="-1" aria-hidden="true">
-          <span data-i18n="to">إلى:</span><span class="segtime" dir="ltr"><input type="text" class="seg" data-for="clipEnd" data-part="0" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="HH"><span class="segsep">:</span><input type="text" class="seg" data-for="clipEnd" data-part="1" value="01" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="MM"><span class="segsep">:</span><input type="text" class="seg" data-for="clipEnd" data-part="2" value="00" maxlength="2" inputmode="numeric" autocomplete="off" aria-label="SS"></span><input type="text" id="clipEnd" class="hidden" value="00:01:00" tabindex="-1" aria-hidden="true">
+          <span data-i18n="from">من:</span><input type="text" id="clipStart" class="timein" value="00:00:00" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS">
+          <span data-i18n="to">إلى:</span><input type="text" id="clipEnd" class="timein" value="00:01:00" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS">
           <span id="clipHint"></span>
         </span>
       </div>
@@ -1353,7 +1346,7 @@
         state.audioLanguages = data.audio_languages || [];
         buildQualityOptions(); buildLanguageOptions(); updateBatchUi();
         if (data.duration) {
-          setClipFromSeconds("clipEnd", data.duration);
+          clipEnd.value = fmtHMS(data.duration);
         }
         updateClipHint();
         if (manual) {
@@ -1457,67 +1450,148 @@
     updateClipHint();
   });
 
-  // حقول وقت مجزأة (ساعات:دقائق:ثوانٍ): بنية الحقل ثابتة لا تُحذف —
-  // النقر يحدد الخانة، كتابة رقمين تنتقل للتي بعدها، الأسهم ↑/↓ تزيد/تنقص.
-  function clipSegs(which) {
-    return Array.prototype.slice.call(document.querySelectorAll('.seg[data-for="' + which + '"]'));
+  // قناع وقت HH:MM:SS داخل الحقل الموحّد: النقطتان ثابتتان لا تُحذف أبداً.
+  // الكتابة تستبدل الرقم عند المؤشر (وتتخطى النقطة)، وBackspace/حذف يُصفّر
+  // الرقم السابق/الحالي بدل كسر البنية، والدقائق والثواني تُقفل عند 59.
+  var TIME_DIGPOS = [0, 1, 3, 4, 6, 7];
+  function fmtMaskDigits(digits) {
+    var d = (String(digits || "").replace(/\D/g, "") + "000000").slice(0, 6);
+    return d.slice(0, 2) + ":" + d.slice(2, 4) + ":" + d.slice(4, 6);
   }
-  function clampSegValue(seg) {
-    var v = parseInt((seg.value || "").replace(/\D/g, "") || "0", 10);
-    if (isNaN(v)) v = 0;
-    var max = seg.dataset.part === "0" ? 99 : 59;
-    return v > max ? max : v;
+  function clampMaskPair(inp, pairIdx) {
+    if (pairIdx <= 0) return;
+    var v = inp.value.split("");
+    var a = TIME_DIGPOS[pairIdx * 2], b = TIME_DIGPOS[pairIdx * 2 + 1];
+    var num = parseInt(v[a] + v[b], 10);
+    if (num > 59) { v[a] = "5"; v[b] = "9"; inp.value = v.join(""); }
   }
-  function syncClipHidden(which) {
-    var inp = document.getElementById(which);
-    if (!inp) return;
-    inp.value = clipSegs(which).map(function (s) { return String(clampSegValue(s)).padStart(2, "0"); }).join(":");
-  }
-  function setClipFromSeconds(which, sec) {
-    sec = Math.max(0, Math.round(Number(sec) || 0));
-    var parts = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map(function (v) { return String(v).padStart(2, "0"); });
-    clipSegs(which).forEach(function (s, i) { s.value = parts[i] || "00"; });
-    syncClipHidden(which);
-  }
-  clipSegs("clipStart").concat(clipSegs("clipEnd")).forEach(function (seg) {
-    var which = seg.dataset.for;
-    var idx = Number(seg.dataset.part);
-    seg.addEventListener("focus", function () { seg.select(); });
-    seg.addEventListener("input", function () {
-      var clean = seg.value.replace(/\D/g, "").slice(0, 2);
-      if (idx > 0 && clean.length === 2) clean = String(Math.min(59, parseInt(clean, 10))).padStart(2, "0");
-      seg.value = clean;
-      syncClipHidden(which);
-      if (clean.length === 2) {
-        var next = clipSegs(which)[idx + 1];
-        if (next) next.focus();
+  function applyTimeMask(inp) {
+    function digitIndexAtOrAfter(pos) {
+      for (var i = 0; i < TIME_DIGPOS.length; i++) if (TIME_DIGPOS[i] >= pos) return i;
+      return TIME_DIGPOS.length - 1;
+    }
+    function setDigit(i, ch) {
+      var v = inp.value.split("");
+      v[TIME_DIGPOS[i]] = ch;
+      inp.value = v.join("");
+    }
+    function zeroRange(a, b) {
+      for (var i = 0; i < TIME_DIGPOS.length; i++) {
+        var p = TIME_DIGPOS[i];
+        if (p >= a && p < b) setDigit(i, "0");
+      }
+    }
+    inp.addEventListener("keydown", function (ev) {
+      var key = ev.key;
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+        var lk = (key || "").toLowerCase();
+        if (lk === "v") {
+          return; // اللصق يعالجه حدث paste أدناه (يمنع الإدخال الأصلي ويملأ القناع)
+        } else if (lk === "x") {
+          ev.preventDefault();
+          zeroRange(inp.selectionStart, inp.selectionEnd);
+          var sp = TIME_DIGPOS[digitIndexAtOrAfter(inp.selectionStart)];
+          inp.setSelectionRange(sp, sp);
+        } else if (lk === "a" || lk === "c" || lk === "z" || lk === "y") {
+          return; // السماح بالتحديد/النسخ/التراجع الأصلي
+        } else {
+          ev.preventDefault();
+        }
+        return;
+      }
+      if (ev.shiftKey && (key === "ArrowLeft" || key === "ArrowRight")) return; // توسيع التحديد الأصلي
+      var start = inp.selectionStart, end = inp.selectionEnd;
+      if (/^[0-9]$/.test(key)) {
+        ev.preventDefault();
+        var di = digitIndexAtOrAfter(start);
+        setDigit(di, key);
+        clampMaskPair(inp, Math.floor(di / 2));
+        var next = di + 1 < TIME_DIGPOS.length ? TIME_DIGPOS[di + 1] : 8;
+        inp.setSelectionRange(next, next);
+      } else if (key === "Backspace") {
+        ev.preventDefault();
+        if (end > start) {
+          zeroRange(start, end);
+          var bp = TIME_DIGPOS[digitIndexAtOrAfter(start)];
+          inp.setSelectionRange(bp, bp);
+        } else {
+          for (var i = TIME_DIGPOS.length - 1; i >= 0; i--) {
+            if (TIME_DIGPOS[i] < start) { setDigit(i, "0"); inp.setSelectionRange(TIME_DIGPOS[i], TIME_DIGPOS[i]); break; }
+          }
+        }
+      } else if (key === "Delete") {
+        ev.preventDefault();
+        if (end > start) {
+          zeroRange(start, end);
+          var dp = TIME_DIGPOS[digitIndexAtOrAfter(start)];
+          inp.setSelectionRange(dp, dp);
+        } else {
+          var di2 = digitIndexAtOrAfter(start);
+          setDigit(di2, "0");
+          inp.setSelectionRange(TIME_DIGPOS[di2], TIME_DIGPOS[di2]);
+        }
+      } else if (key === "ArrowLeft") {
+        ev.preventDefault();
+        var li = digitIndexAtOrAfter(start - 1);
+        if (start === 0) li = 0;
+        var lp = TIME_DIGPOS[Math.max(0, li - (TIME_DIGPOS[li] >= start ? 1 : 0))];
+        inp.setSelectionRange(lp, lp);
+      } else if (key === "ArrowRight") {
+        ev.preventDefault();
+        var rp;
+        if (start >= 8) {
+          rp = 8;
+        } else {
+          var ri = digitIndexAtOrAfter(start);
+          if (TIME_DIGPOS[ri] === start) ri = ri + 1;
+          rp = ri < TIME_DIGPOS.length ? TIME_DIGPOS[ri] : 8;
+        }
+        inp.setSelectionRange(rp, rp);
+      } else if (key === "Home") {
+        ev.preventDefault(); inp.setSelectionRange(0, 0);
+      } else if (key === "End") {
+        ev.preventDefault(); inp.setSelectionRange(8, 8);
+      } else if (key === "Tab" || key === "Escape" || key === "Enter") {
+        return;
+      } else if (key && key.length === 1) {
+        ev.preventDefault(); // أي حرف آخر (منها النقطة نفسها) لا يُدخَل
       }
     });
-    seg.addEventListener("blur", function () {
-      seg.value = String(clampSegValue(seg)).padStart(2, "0");
-      syncClipHidden(which);
+    inp.addEventListener("paste", function (ev) {
+      ev.preventDefault();
+      var text = (ev.clipboardData || window.clipboardData).getData("text") || "";
+      var digits = text.replace(/\D/g, "").slice(0, 6);
+      if (!digits) return;
+      var di = digitIndexAtOrAfter(inp.selectionStart);
+      for (var i = 0; i < digits.length && di + i < TIME_DIGPOS.length; i++) setDigit(di + i, digits[i]);
+      clampMaskPair(inp, Math.floor((di + digits.length - 1) / 2));
+      var np = di + digits.length < TIME_DIGPOS.length ? TIME_DIGPOS[di + digits.length] : 8;
+      inp.setSelectionRange(np, np);
     });
-    seg.addEventListener("keydown", function (ev) {
-      var segs = clipSegs(which);
-      if (ev.key === "Backspace" && seg.value === "") {
-        ev.preventDefault();
-        if (segs[idx - 1]) { segs[idx - 1].focus(); }
-      } else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
-        ev.preventDefault();
-        var d = ev.key === "ArrowUp" ? 1 : -1;
-        var max = idx === 0 ? 99 : 59;
-        seg.value = String(Math.max(0, Math.min(max, clampSegValue(seg) + d))).padStart(2, "0");
-        syncClipHidden(which);
-        seg.select();
-      } else if (ev.key === "ArrowLeft" && seg.selectionStart === 0) {
-        if (segs[idx - 1]) { ev.preventDefault(); segs[idx - 1].focus(); }
-      } else if (ev.key === "ArrowRight" && seg.selectionStart === seg.value.length) {
-        if (segs[idx + 1]) { ev.preventDefault(); segs[idx + 1].focus(); }
+    // شبكة أمان للوحات لمسية لا ترسل keydown سليماً: إعادة بناء القناع فوراً
+    inp.addEventListener("input", function () {
+      var clean = fmtMaskDigits(inp.value.replace(/\D/g, ""));
+      if (inp.value !== clean) {
+        inp.value = clean;
+        try { inp.setSelectionRange(8, 8); } catch (e) { /* ignore */ }
       }
     });
-  });
-  syncClipHidden("clipStart");
-  syncClipHidden("clipEnd");
+    inp.addEventListener("blur", function () {
+      var clean = fmtMaskDigits(inp.value.replace(/\D/g, ""));
+      var parts = clean.split(":").map(function (p) { return parseInt(p, 10); });
+      if (parts[1] > 59) parts[1] = 59;
+      if (parts[2] > 59) parts[2] = 59;
+      inp.value = fmtHMS(parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    });
+    inp.addEventListener("click", function () {
+      var pos = inp.selectionStart;
+      var di = digitIndexAtOrAfter(pos);
+      var snapped = TIME_DIGPOS[di];
+      if (pos !== snapped && pos !== 8) inp.setSelectionRange(snapped, snapped);
+    });
+  }
+  applyTimeMask(clipStart);
+  applyTimeMask(clipEnd);
 
   turboChk.addEventListener("change", function () {
     prefs.turbo = turboChk.checked;
@@ -1548,7 +1622,6 @@
     clipChk.disabled = dis;
     clipStart.disabled = dis;
     clipEnd.disabled = dis;
-    document.querySelectorAll(".clipbox .seg").forEach(function (s) { s.disabled = dis; });
     checkBtn.disabled = dis;
     document.querySelectorAll('input[name="fallback"]').forEach(function (r) { r.disabled = dis; });
     updateTurboLabel();
