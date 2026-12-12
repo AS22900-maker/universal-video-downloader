@@ -378,12 +378,15 @@ def _cookie_file():
         return None
     import hashlib as _hashlib
     digest = _hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
-    if _COOKIE_FILE and _COOKIE_HASH == digest:
-        return _COOKIE_FILE
+    _desired = raw if raw.startswith("#") else ("# Netscape HTTP Cookie File\n" + raw)
     try:
         path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
-        _to_write = raw if raw.startswith("#") else ("# Netscape HTTP Cookie File\n" + raw)
-        path.write_text(_to_write, encoding="utf-8")
+        # Self-heal: yt-dlp rewrites the cookiefile after each run and can
+        # drop LOGIN_INFO; restore the env copy whenever content differs.
+        if (_COOKIE_FILE and _COOKIE_HASH == digest and path.exists()
+                and path.read_text(encoding="utf-8", errors="ignore") == _desired):
+            return _COOKIE_FILE
+        path.write_text(_desired, encoding="utf-8")
         _COOKIE_FILE = str(path)
         _COOKIE_HASH = digest
         return _COOKIE_FILE
