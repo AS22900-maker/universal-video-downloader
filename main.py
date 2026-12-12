@@ -700,16 +700,20 @@ def _video_format_opts(target, batch, fallback, lang=None):
             prev = standards[i - 1] if i > 0 else 0
             c_lim = curr + 15
             p_lim = prev + 15 if prev > 0 else 0
+            # NOTE: yt-dlp filters cannot compare field-to-field
+            # ([width>=?height] is invalid). Height window first
+            # (landscape), then width window (portrait) per ascending tier,
+            # which yields the nearest standard at-or-above target.
             filters.append(
-                f"bestvideo*[width>=?height][height<={c_lim}][height>{p_lim}]+bestaudio"
-                f"/bestvideo*[height>width][width<={c_lim}][width>{p_lim}]+bestaudio"
-                f"/best[width>=?height][height<={c_lim}][height>{p_lim}]"
-                f"/best[height>width][width<={c_lim}][width>{p_lim}]"
+                f"bestvideo*[height<={c_lim}][height>{p_lim}]+bestaudio"
+                f"/bestvideo*[width<={c_lim}][width>{p_lim}]+bestaudio"
+                f"/best[height<={c_lim}][height>{p_lim}]"
+                f"/best[width<={c_lim}][width>{p_lim}]"
             )
         t_lim = target + 15
         filters.append(
-            f"bestvideo*[width>=?height][height<={t_lim}]+bestaudio"
-            f"/bestvideo*[height>width][width<={t_lim}]+bestaudio"
+            f"bestvideo*[height<={t_lim}]+bestaudio"
+            f"/bestvideo*[width<={t_lim}]+bestaudio"
             f"/bestvideo*+bestaudio/best"
         )
         joined = "/".join(filters)
