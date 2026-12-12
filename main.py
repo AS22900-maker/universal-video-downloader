@@ -939,6 +939,35 @@ def _job_progress_hook(job):
     return hook
 
 
+def _aria2_watcher(job, out_dir, stop_event):
+    """Live progress for aria2 turbo downloads: yt-dlp's external
+    downloader only reports at finish, so poll output file sizes."""
+    _last_sz = 0
+    _last_t = time.time()
+    while not stop_event.wait(1.0):
+        try:
+            _sz = 0
+            for _p in Path(out_dir).rglob("*"):
+                if _p.is_file() and _p.suffix.lower() != ".aria2":
+                    try:
+                        _sz += _p.stat().st_size
+                    except OSError:
+                        pass
+            _now = time.time()
+            _dt = _now - _last_t
+            if _dt > 0 and _sz >= _last_sz:
+                _spd = (_sz - _last_sz) / _dt
+                with _jobs_lock:
+                    _pr = job["progress"]
+                    _pr["downloaded"] = int(_sz)
+                    if _spd >= 10240:
+                        _pr["speed"] = _fmt_speed(_spd)
+            _last_sz = _sz
+            _last_t = _now
+        except Exception:
+            pass
+
+
 def _walk_files(base: Path):
     if not base.exists():
         return set()
@@ -1189,9 +1218,11 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
     if fmt_sort:
         opts["format_sort"] = fmt_sort
 
+    _turbo_active = False
     if turbo_ok:
         aria2 = _get_aria2c_exe()
         if aria2:
+            _turbo_active = True
             opts["external_downloader"] = {"http": aria2, "https": aria2}
             opts["external_downloader_args"] = {
                 "default": ["-s", "16", "-x", "16", "-k", "1M", "-j", "16"]
@@ -1332,6 +1363,10 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         # in long retry loops (which also ignore cancellation).
         opts["retries"] = 2
         opts["fragment_retries"] = 2
+    _watch_stop = None
+    if _turbo_active:
+        _watch_stop = threading.Event()
+        threading.Thread(target=_aria2_watcher, args=(job, out_dir, _watch_stop), daemon=True).start()
     before = _walk_files(out_dir)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -1432,6 +1467,9 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         if rc_code != 0 or not final_path.exists() or final_path.stat().st_size == 0:
             raise dl_ex
         return [final_path]
+    finally:
+        if _watch_stop is not None:
+            _watch_stop.set()
     got = _new_media_files(before, _walk_files(out_dir))
     if not got:
         raise ValueError("لم يُنتج أي ملف لهذا الرابط")
