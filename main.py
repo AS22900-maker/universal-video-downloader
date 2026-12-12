@@ -816,13 +816,27 @@ def _walk_files(base: Path):
     return {p for p in base.rglob("*") if p.is_file()}
 
 
+# yt-dlp merged-download intermediates are named "Title.f<formatid>.<ext>"
+# (e.g. .f401.mp4 video-only, .f251-16.webm audio-only). They must never be
+# delivered as the final result when a merged/final file exists — and if
+# ONLY intermediates exist, the merge failed and callers must error out
+# instead of silently delivering e.g. an audio-only track as "the video".
+_INTERMEDIATE_RE = re.compile(r"\.f\d+[-\d]*\.[^.]+$", re.IGNORECASE)
+
+
+def _is_intermediate_name(path):
+    return bool(_INTERMEDIATE_RE.search(Path(path).name))
+
+
 def _new_media_files(before, after):
     out = []
     for p in after - before:
         if p.suffix.lower() in (".part", ".ytdl", ".temp", ".aria2"):
             continue
         out.append(p)
-    return sorted(out, key=lambda p: p.stat().st_size, reverse=True)
+    finals = [p for p in out if not _is_intermediate_name(p)]
+    chosen = finals if finals else out
+    return sorted(chosen, key=lambda p: p.stat().st_size, reverse=True)
 
 
 def _run_ffmpeg_trim(job, cmd, timeout_sec=600):
@@ -920,7 +934,24 @@ def _mux_video_audio(job, cfg, url, dest_dir, ffmpeg_exe):
                     time.sleep(3)
         raise last
 
-    v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, vfmt, [f"res:{int(cfg['quality'])}"]))
+    try:
+        v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, vfmt, [f"res:{int(cfg['quality'])}"]))
+    except DownloadCancelled:
+        raise
+    except Exception:
+        if job.get("cancel"):
+            raise DownloadCancelled("USER_CANCELLED")
+        if int(cfg["quality"]) < 1440:
+            raise
+        # High-res (VP9/AV01) video-only download failed on this egress:
+        # downgrade the video track to the reliable AVC1 chain (max 1080p)
+        # but KEEP the dubbed audio — and log the downgrade.
+        _job_log(job, "[تنبيه] تعذر تحميل مسار الفيديو بدقة 4K من الخادم — الدمج بأعلى صيغة AVC1 متاحة (حتى 1080p) مع الصوت المدبلج")
+        _avc1_vfmt = (
+            "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
+            "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
+        )
+        v_file = _dl_retry(lambda: _download_separate(job, url, v_dir, _avc1_vfmt, ["res:1080"]))
     a_file = _dl_retry(lambda: _download_separate(job, url, a_dir, afmt))
     stem = re.sub(r"\.f\d+[-\d]*$", "", v_file.stem) or v_file.stem
     if v_file.suffix.lower() == ".mp4" and a_file.suffix.lower() in (".m4a", ".mp4"):
@@ -1065,6 +1096,8 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             if not got:
                 raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
             source = got[0]
+            if _is_intermediate_name(source):
+                raise ValueError("فشل دمج مسارَي الفيديو والصوت قبل الاقتطاع — أعد المحاولة")
         s_sec, e_sec = clip
         clip_dur = e_sec - s_sec
         if is_audio:
@@ -1152,7 +1185,7 @@ def _download_one_item(job, cfg, url, out_dir: Path):
                     raise DownloadCancelled("USER_CANCELLED")
                 if rc_fb == 0:
                     got_fb = _new_media_files(before, _walk_files(out_dir))
-                    if got_fb:
+                    if got_fb and not _is_intermediate_name(got_fb[0]):
                         return got_fb[:1]
             except DownloadCancelled:
                 raise
@@ -1182,6 +1215,8 @@ def _download_one_item(job, cfg, url, out_dir: Path):
         if not got_src:
             raise dl_ex
         source = got_src[0]
+        if _is_intermediate_name(source):
+            raise dl_ex
         s_sec, e_sec = clip
         clip_dur = e_sec - s_sec
         if is_audio:
@@ -1210,6 +1245,10 @@ def _download_one_item(job, cfg, url, out_dir: Path):
     got = _new_media_files(before, _walk_files(out_dir))
     if not got:
         raise ValueError("لم يُنتج أي ملف لهذا الرابط")
+    if _is_intermediate_name(got[0]):
+        # Only yt-dlp intermediates remain (merge never happened) — never
+        # deliver e.g. an audio-only track as the requested video.
+        raise ValueError("فشل دمج مسارَي الفيديو والصوت في ملف واحد — أعد المحاولة")
     return got[:1]
 
 
