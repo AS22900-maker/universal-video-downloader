@@ -724,11 +724,22 @@ def _video_format_opts(target, batch, fallback, lang=None):
     # from datacenter IPs, while AV01/VP9 URLs often 403 there and yt-dlp
     # then falls back to an audio-only file. Full chain keeps fallbacks.
     aud = f"bestaudio[language={lang}]" if lang else "bestaudio"
+    target_i = int(target)
+    if target_i >= 1440:
+        # True >=1440p on YouTube exists only as VP9/AV01 (AVC1 tops out at
+        # 1080p). Prefer a real height at/above target instead of silently
+        # capping at 1080p AVC1. If the high-res download fails on the
+        # server (datacenter 403s), _download_one_item retries with the
+        # AVC1 chain below and logs the downgrade.
+        return (
+            f"bestvideo[height>={target_i}]+{aud}"
+            "/bestvideo*+bestaudio/best"
+        ), [f"res:{target_i}"]
     return (
         f"bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]+{aud}[ext=m4a]"
         f"/bestvideo[ext=mp4][protocol!=m3u8_native]+{aud}"
         "/bestvideo*+bestaudio/best"
-    ), [f"res:{int(target)}"]
+    ), [f"res:{target_i}"]
 
 
 def _safe_dirname(name):
@@ -884,10 +895,14 @@ def _mux_video_audio(job, cfg, url, dest_dir, ffmpeg_exe):
     dest_dir.mkdir(parents=True, exist_ok=True)
     v_dir = dest_dir / "_v"
     a_dir = dest_dir / "_a"
-    vfmt = (
-        "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
-        "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
-    )
+    if int(cfg["quality"]) >= 1440:
+        # Real >=1440p is VP9/AV01 only (AVC1 caps at 1080p) — don't cap silently.
+        vfmt = f"bestvideo[height>={int(cfg['quality'])}]/bestvideo*"
+    else:
+        vfmt = (
+            "bestvideo[ext=mp4][vcodec^=avc1][protocol!=m3u8_native]"
+            "/bestvideo[ext=mp4][protocol!=m3u8_native]/bestvideo*"
+        )
     afmt = f"bestaudio[language={lang}][ext=m4a]/bestaudio[language={lang}]"
 
     def _dl_retry(fn):
@@ -1028,8 +1043,20 @@ def _download_one_item(job, cfg, url, out_dir: Path):
             else:
                 raw_opts["format"] = fmt_str
             before = _walk_files(src_dir)
-            with yt_dlp.YoutubeDL(raw_opts) as ydl:
-                rc = ydl.download([url])
+            try:
+                with yt_dlp.YoutubeDL(raw_opts) as ydl:
+                    rc = ydl.download([url])
+            except Exception:
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                if is_audio or int(cfg.get("quality") or 0) < 1440:
+                    raise
+                # High-res (VP9/AV01) source failed on this egress — retry
+                # with the reliable AVC1 chain (max 1080p) and say so.
+                _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية من الخادم — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+                raw_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
+                with yt_dlp.YoutubeDL(raw_opts) as ydl:
+                    rc = ydl.download([url])
             if job.get("cancel"):
                 raise DownloadCancelled("USER_CANCELLED")
             if rc != 0:
@@ -1111,6 +1138,27 @@ def _download_one_item(job, cfg, url, out_dir: Path):
     except Exception as dl_ex:
         if job.get("cancel"):
             raise DownloadCancelled("USER_CANCELLED")
+        if not is_audio and int(cfg.get("quality") or 0) >= 1440 and not clip:
+            # Real >=1440p (VP9/AV01) failed on this egress — retry once
+            # with the reliable AVC1 chain (max 1080p) instead of failing,
+            # and log the downgrade instead of silently capping quality.
+            _job_log(job, "[تنبيه] تعذر تحميل الدقة العالية (4K) من الخادم — إعادة المحاولة بأعلى صيغة AVC1 متاحة (حتى 1080p)")
+            fb_opts = dict(opts)
+            fb_opts["format"] = _video_format_opts(1080, False, "lower", cfg.get("audio_language"))[0]
+            try:
+                with yt_dlp.YoutubeDL(fb_opts) as ydl:
+                    rc_fb = ydl.download([url])
+                if job.get("cancel"):
+                    raise DownloadCancelled("USER_CANCELLED")
+                if rc_fb == 0:
+                    got_fb = _new_media_files(before, _walk_files(out_dir))
+                    if got_fb:
+                        return got_fb[:1]
+            except DownloadCancelled:
+                raise
+            except Exception:
+                pass
+            raise dl_ex
         if not (clip and download_range_func is not None):
             raise
         # download_ranges failed (often ffmpeg opening the CDN URL -> 403):
