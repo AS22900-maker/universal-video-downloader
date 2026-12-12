@@ -1131,7 +1131,8 @@
     // الجودة مقفلة حتى تصل بيانات حقيقية: لا رابط مُحلَّل بعد لفيديو
     // مفرد = لا اختيار وهمي (مثل 4K لفيديو آخره 480). وضع الصوت وحالات
     // القوائم/الروابط المتعددة غير مقيدة بهذا القفل.
-    qualitySel.disabled = state.downloading || (!audioOnlyChk.checked && !state.info && !state.isMulti);
+    qualitySel.disabled = state.downloading || state._analyzing || (!audioOnlyChk.checked && !state.info && !state.isMulti);
+    downloadBtn.disabled = state.downloading || state._analyzing || (!audioOnlyChk.checked && !state.info && !state.isMulti);
   }
 
   function updateBatchUi() {
@@ -1245,7 +1246,8 @@
 
   function autoCheck(url, manual) {
     if (state.downloading) return Promise.resolve();
-    qualitySel.disabled = true;
+    state._analyzing = true;
+    buildQualityOptions();
     setStatus(t("fetching"), "accent");
     return fetchInfo(url).then(function (data) {
       state.lastCheckedUrl = url;
@@ -1279,6 +1281,9 @@
       }
     }).catch(function (e) {
       setStatus("خطأ: " + (e.message || t("failed")), "err");
+      buildQualityOptions();
+    }).then(function () {
+      state._analyzing = false;
       buildQualityOptions();
     });
   }
@@ -1382,7 +1387,7 @@
   function setDownloadingUI(on) {
     state.downloading = on;
     updateDownloadBtnLabel();
-    downloadBtn.disabled = on;
+    downloadBtn.disabled = on || state._analyzing || (!audioOnlyChk.checked && !state.info && !state.isMulti);
     if (cancelBtn) {
       cancelBtn.classList.toggle("hidden", !on);
       if (!on) resetCancelBtn();
