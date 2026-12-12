@@ -143,6 +143,13 @@ def test_no_oversized_filesize_override():
     assert 'raw_opts["max_filesize"] = MAX_FILESIZE' in src
 
 
+def test_yt_proxy_env_applied():
+    import os
+    with patch.dict(os.environ, {"YT_PROXY": "socks5://user:pass@127.0.0.1:1080"}):
+        opts = main._ydl_opts()
+    assert opts.get("proxy") == "socks5://user:pass@127.0.0.1:1080"
+
+
 def test_bot_error_message_is_friendly():
     def _raise(url):
         raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you're not a bot")

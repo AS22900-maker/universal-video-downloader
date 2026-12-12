@@ -100,6 +100,10 @@ directory `/`). Settings that keep deploys healthy there:
     YouTube session. Strongly recommended on datacenter IPs: without it,
     YouTube intermittently answers some links with "Sign in to confirm
     you're not a bot" no matter which player client is tried.
+  - `YT_PROXY` — generic egress proxy URL (`http://`/`socks5://`, with
+    credentials if needed). This (or `YOUTUBE_COOKIES`) is the route that
+    clears YouTube's per-link bot wall on datacenter IPs; WARP does not
+    verify on Railway and IPv6 egress stays flagged.
   - `USE_WARP_PROXY=1` — route yt-dlp egress through the bundled
     Cloudflare WARP userspace tunnel (opt-in; adds boot time and its UDP
     path is throttled on Railway, so it is off by default).

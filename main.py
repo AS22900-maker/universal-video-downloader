@@ -500,6 +500,16 @@ def _ydl_opts(extra=None, clients=None):
                 opts["proxy"] = "socks5://127.0.0.1:1080"
         except Exception:
             pass
+    # Optional generic egress proxy (http(s)/socks5 URL with credentials,
+    # e.g. "socks5://user:pass@host:port"). YouTube bot-walls datacenter
+    # IPs per-link regardless of player client; WARP does not work on
+    # Railway (userspace tunnel never verifies there) and IPv6 egress is
+    # flagged too — a clean proxy IP or YOUTUBE_COOKIES (above) are the
+    # two routes that actually clear the wall. WARP's socks5 (set above
+    # when verified) takes precedence because it is health-checked.
+    _proxy = os.environ.get("YT_PROXY", "").strip()
+    if _proxy and "proxy" not in opts:
+        opts["proxy"] = _proxy
     if extra:
         opts.update(extra)
     return opts
