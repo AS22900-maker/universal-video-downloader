@@ -382,7 +382,8 @@ def _cookie_file():
         return _COOKIE_FILE
     try:
         path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
-        path.write_text(raw, encoding="utf-8")
+        _to_write = raw if raw.startswith("#") else ("# Netscape HTTP Cookie File\n" + raw)
+        path.write_text(_to_write, encoding="utf-8")
         _COOKIE_FILE = str(path)
         _COOKIE_HASH = digest
         return _COOKIE_FILE
@@ -411,7 +412,7 @@ def _ydl_opts(extra=None, clients=None):
     # Anonymous (no-cookies) YouTube extraction from datacenter IPs hits
     # intermittent "Sign in to confirm you're not a bot" walls that vary
     # per client/request. Default is visionos alone (full formats incl.
-    # dubbed + 2160p, minimal request count). Callers that catch a bot error
+    # dubbed + 2160p, minimal requests). Callers that catch a bot error
     # pass clients= the next set from _YT_CLIENT_SETS (android_vr/ios,
     # whose PO tokens come from the bgutil server in the Docker CMD) —
     # fallback only engages on failure, so the success path costs the
