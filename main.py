@@ -417,8 +417,9 @@ def _ydl_opts(extra=None, clients=None):
         opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
         if clients == ["web"]:
             # The web client unauthenticated hits a yt-dlp UnboundLocalError
-            # when the webpage client is also web; skipping the webpage
-            # avoids that path (PO token + EJS JS runtime still apply).
+            # when the webpage client is also web; using the safari webpage
+            # client avoids that path (PO token + EJS JS runtime still apply).
+            opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
             opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
         # Persistent VISITOR cookies (no auth): seeded from youtube.com
         # responses and reused across extractions so requests look like a
