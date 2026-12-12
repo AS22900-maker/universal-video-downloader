@@ -1483,12 +1483,6 @@
   if (cancelBtn) {
     cancelBtn.onclick = function () {
       if (!state.downloading) return;
-      if (!cancelArmed) {
-        cancelArmed = true;
-        cancelBtn.textContent = t("cancel_arm");
-        cancelArmTimer = setTimeout(resetCancelBtn, 3000);
-        return;
-      }
       resetCancelBtn();
       if (state.jobId) {
         setStatus(t("cancelling"), "accent");
