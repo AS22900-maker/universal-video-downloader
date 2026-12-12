@@ -872,6 +872,7 @@
       err_empty: "يرجى لصق رابط الفيديو أولاً!",
       err_invalid: "الرابط غير صالح (يجب أن يبدأ بـ http:// أو https://)!",
       err_order: "وقت النهاية يجب أن يكون أكبر من وقت البداية!",
+      bot_busy: "يوتيوب يضغط على الخادم حالياً — جرّب بعد قليل من فضلك",
       err_duration: "مدة الفيديو الفعلية ({dur}) فقط! وقت الاقتطاع المطلوب ({req}) يتجاوز مدة الفيديو.",
       downloading: "جاري التحميل...",
       dl_start: "[تحميل] بدء عملية التنزيل المباشر...",
@@ -987,6 +988,7 @@
       err_empty: "Please paste a video URL first!",
       err_invalid: "Invalid URL (must start with http:// or https://)!",
       err_order: "End time must be greater than Start time!",
+      bot_busy: "YouTube is rate-limiting the server right now — please try again in a few minutes",
       err_duration: "Video duration is only ({dur})! Requested clip ({req}) exceeds it.",
       downloading: "Downloading...",
       dl_start: "[Download] Starting download process...",
@@ -1388,7 +1390,9 @@
         setStatus(t("verified"), "ok");
       }
     }).catch(function (e) {
-      setStatus("خطأ: " + (e.message || t("failed")), "err");
+      var _m = e.message || "";
+      var _bot = _m.indexOf("Sign in to confirm") >= 0 || _m.indexOf("not a bot") >= 0 || _m.indexOf("confirm you") >= 0;
+      setStatus(_bot ? t("bot_busy") : ("خطأ: " + (_m || t("failed"))), "err");
       buildQualityOptions();
     }).then(function () {
       state._analyzing = false;
