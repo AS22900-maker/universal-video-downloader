@@ -165,7 +165,7 @@
     font-family:Inter,"Segoe UI",sans-serif; direction:ltr; text-align:left;
   }
   textarea#url::placeholder{color:#94a3b8}
-  select#qualitySel, select#audioLangSel{flex:1; min-width:0; height:48px; padding:0 12px; cursor:pointer; font-weight:700; color:var(--text)}
+  select#qualitySel{flex:1; min-width:0; height:48px; padding:0 12px; cursor:pointer; font-weight:700; color:var(--text)}
   .options{
     background:transparent; border:none; border-top:1px solid var(--line);
     border-radius:0; padding:14px 0 0; margin-top:18px;
@@ -213,6 +213,16 @@
   }
   .timein::placeholder{color:#94a3b8}
   .fallbackbox{display:inline-flex; align-items:center; gap:16px; flex-wrap:wrap}
+  .langbox{display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 auto; min-width:200px}
+  .langchips{display:inline-flex; flex-wrap:wrap; gap:7px; align-items:center}
+  .langchip{
+    height:36px; padding:0 13px; border-radius:999px; cursor:pointer; font-family:inherit;
+    background:#fff; border:1.5px solid var(--line-strong); color:#26334d;
+    font-size:12.5px; font-weight:700; transition:.15s;
+  }
+  .langchip:hover:not(:disabled){border-color:var(--green); color:var(--green-dark); background:var(--green-soft)}
+  .langchip.sel{background:linear-gradient(180deg,#059669,#047857); border-color:transparent; color:#fff}
+  .langchip:disabled{opacity:.5; cursor:not-allowed}
   .btnrow{flex-wrap:wrap}
   #checkBtn{width:132px}
   #pasteBtn{width:124px}
@@ -357,7 +367,8 @@
     .lbl{font-size:14.5px}
     textarea#url{min-height:54px; font-size:14px}
     .row.urlrow{flex-wrap:wrap}
-    select#qualitySel, select#audioLangSel{height:52px; font-size:14.5px}
+    select#qualitySel{height:52px; font-size:14.5px}
+    .langchip{height:42px; font-size:13px; padding:0 15px}
     .btn{height:50px; font-size:14.5px}
     .chk{font-size:14.5px; padding:8px 2px}
     .chk input[type="checkbox"].switch{width:48px; height:28px}
@@ -442,10 +453,6 @@
         <label class="lbl-inline" for="qualitySel" data-i18n="quality_lbl">الجودة / الصيغة:</label>
         <select id="qualitySel"></select>
       </div>
-      <div class="row hidden" id="langRow">
-        <label class="lbl-inline" for="audioLangSel" data-i18n="audio_lang_lbl">لغة الصوت (الدبلجة):</label>
-        <select id="audioLangSel"></select>
-      </div>
 
       <div class="row optsrow">
         <label class="chk"><input type="checkbox" class="switch" id="audioOnly"> <span data-i18n="audio_only">صوت فقط</span></label>
@@ -454,6 +461,10 @@
           <span data-i18n="from">من:</span><input type="text" id="clipStart" class="timein" value="00:00:00" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS">
           <span data-i18n="to">إلى:</span><input type="text" id="clipEnd" class="timein" value="00:01:00" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS">
           <span id="clipHint"></span>
+        </span>
+        <span id="langBox" class="langbox hidden">
+          <span class="lbl-inline" data-i18n="audio_lang_lbl">لغة الصوت (الدبلجة):</span>
+          <span id="langChips" class="langchips" role="radiogroup"></span>
         </span>
       </div>
 
@@ -1042,7 +1053,7 @@
   var state = {
     lang: prefs.lang === "en" ? "en" : "ar",
     urls: [], isMulti: false, isPlaylist: false,
-    info: null, maxHeight: null, lastCheckedUrl: "", audioLanguages: [],
+    info: null, maxHeight: null, lastCheckedUrl: "", audioLanguages: [], audioLanguageCode: "",
     downloading: false, jobId: null, pollTimer: null, logSeen: 0,
     ariaAvailable: false
   };
@@ -1050,8 +1061,8 @@
   var urlTa = document.getElementById("url");
   var pasteBtn = document.getElementById("pasteBtn");
   var qualitySel = document.getElementById("qualitySel");
-  var langRow = document.getElementById("langRow");
-  var audioLangSel = document.getElementById("audioLangSel");
+  var langBox = document.getElementById("langBox");
+  var langChips = document.getElementById("langChips");
   var cancelBtn = document.getElementById("cancelBtn");
   var audioOnlyChk = document.getElementById("audioOnly");
   var clipChk = document.getElementById("clipChk");
@@ -1183,29 +1194,45 @@
     downloadBtn.disabled = state.downloading || state._analyzing || (!audioOnlyChk.checked && !state.info && !state.isMulti);
   }
 
-  // منتقي لغة الصوت (الدبلجة): يظهر فقط عندما يحتوي الفيديو مسارات صوتية
-  // متعددة اللغات، ويختفي تماماً عند عدم توفرها.
+  // أزرار لغة الصوت (الدبلجة): تظهر في المساحة الجانبية الفارغة من صف
+  // الخيارات كأزرار قابلة للنقر تتوزع بعرضها، فقط عندما يحتوي الفيديو
+  // مسارات صوتية متعددة اللغات — وتختفي تماماً عند عدم توفرها.
   function buildLanguageOptions() {
-    if (!langRow || !audioLangSel) return;
+    if (!langBox || !langChips) return;
     var list = state.audioLanguages || [];
-    audioLangSel.innerHTML = "";
-    if (list.length < 2) { langRow.classList.add("hidden"); return; }
-    list.forEach(function (L) {
-      var o = document.createElement("option");
-      o.value = L.code;
-      var nm = L.code;
-      try { nm = new Intl.DisplayNames([state.lang], { type: "language" }).get(L.code) || L.code; } catch (e) { /* ignore */ }
-      o.textContent = nm + (L.original ? " " + t("lang_original") : "");
-      audioLangSel.appendChild(o);
-    });
+    langChips.innerHTML = "";
+    if (list.length < 2) { langBox.classList.add("hidden"); state.audioLanguageCode = ""; return; }
     var pref = prefs.audio_language || "";
     if (!list.some(function (L) { return L.code === pref; })) {
       var orig = list.filter(function (L) { return L.original; });
       pref = orig.length ? orig[0].code : list[0].code;
     }
-    audioLangSel.value = pref;
-    audioLangSel.disabled = state.downloading;
-    langRow.classList.remove("hidden");
+    state.audioLanguageCode = pref;
+    list.forEach(function (L) {
+      var b = document.createElement("button");
+      b.type = "button";
+      var isSel = L.code === pref;
+      b.className = "langchip" + (isSel ? " sel" : "");
+      b.dataset.code = L.code;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", isSel ? "true" : "false");
+      var nm = L.code;
+      try { nm = new Intl.DisplayNames([state.lang], { type: "language" }).get(L.code) || L.code; } catch (e) { /* ignore */ }
+      b.textContent = nm + (L.original ? " " + t("lang_original") : "");
+      b.disabled = !!state.downloading;
+      b.addEventListener("click", function () {
+        state.audioLanguageCode = L.code;
+        prefs.audio_language = L.code;
+        savePrefs();
+        langChips.querySelectorAll(".langchip").forEach(function (c) {
+          var on = c.dataset.code === L.code;
+          c.classList.toggle("sel", on);
+          c.setAttribute("aria-checked", on ? "true" : "false");
+        });
+      });
+      langChips.appendChild(b);
+    });
+    langBox.classList.remove("hidden");
   }
 
   function updateBatchUi() {
@@ -1430,13 +1457,6 @@
     savePrefs();
   });
 
-  if (audioLangSel) {
-    audioLangSel.addEventListener("change", function () {
-      prefs.audio_language = audioLangSel.value;
-      savePrefs();
-    });
-  }
-
   audioOnlyChk.addEventListener("change", function () {
     prefs.audio_only = audioOnlyChk.checked;
     buildQualityOptions();
@@ -1617,7 +1637,7 @@
     urlTa.disabled = dis;
     pasteBtn.disabled = dis;
     qualitySel.disabled = dis;
-    if (audioLangSel) audioLangSel.disabled = dis;
+    if (langChips) langChips.querySelectorAll(".langchip").forEach(function (c) { c.disabled = dis; });
     audioOnlyChk.disabled = dis;
     clipChk.disabled = dis;
     clipStart.disabled = dis;
@@ -1738,7 +1758,7 @@
       quality: isAudio ? 1080 : parseInt(qualitySel.value, 10),
       audio_format: qualitySel.value && AUDIO_FORMATS.some(function (f) { return f.key === qualitySel.value; })
         ? qualitySel.value : prefs.audio_format,
-      audio_language: (audioLangSel && langRow && !langRow.classList.contains("hidden")) ? (audioLangSel.value || null) : null,
+      audio_language: ((state.audioLanguages || []).length >= 2 && state.audioLanguageCode) ? state.audioLanguageCode : null,
       turbo: turboChk.checked && state.ariaAvailable,
       fallback: fallbackEl ? fallbackEl.value : "lower",
       clip_start: clip ? clip.start : null,
