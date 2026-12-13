@@ -530,10 +530,30 @@ def _is_buryable_error(exc):
             or "timed out" in low or "timeout" in low
             or "connection reset" in low
             or "http error 403" in low or "403 client error" in low
-            or "forbidden" in low)
+            or "forbidden" in low
+            or "rate-limited" in low or "rate limited" in low
+            or "try again later" in low)
+
+
+_PLAYER_GATE_LOCK = threading.Lock()
+_LAST_PLAYER_TS = 0.0
+
+
+def _player_gate():
+    """Stagger YoutubeDL creations globally (min 1.5s apart) so parallel
+    jobs don't burst the session/IP player endpoints simultaneously —
+    bursts trip YouTube's per-session rate limit (up to an hour)."""
+    global _LAST_PLAYER_TS
+    with _PLAYER_GATE_LOCK:
+        _now = time.time()
+        _wait = max(0.0, (_LAST_PLAYER_TS + 1.5) - _now)
+        _LAST_PLAYER_TS = max(_now, _LAST_PLAYER_TS + 1.5)
+    if _wait:
+        time.sleep(_wait)
 
 
 def _ydl_opts(extra=None, clients=None, use_auth=True):
+    _player_gate()
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -1801,7 +1821,7 @@ def _job_worker(job_id):
                             cfg["_clients"] = None
                             attempt = 0
                             _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] يوتيوب ما زال يحجب الخادم — نواصل إعادة المحاولة تلقائياً حتى ينجح التحميل")
-                            time.sleep(10)
+                            time.sleep(60 if ("rate-limited" in str(item_ex).lower() or "rate limited" in str(item_ex).lower()) else 10)
                             if job.get("cancel"):
                                 raise DownloadCancelled("USER_CANCELLED")
                             continue
