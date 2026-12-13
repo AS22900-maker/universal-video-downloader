@@ -522,9 +522,15 @@ def _is_buryable_error(exc):
     cookie-file/scope errors. These are retried server-side (rotating
     clients and cookie modes) until success or explicit user cancel."""
     s = str(exc)
-    return (_is_bot_error(exc)
-            or "does not look like a Netscape" in s
-            or "no longer valid" in s)
+    if _is_bot_error(exc):
+        return True
+    low = s.lower()
+    return ("does not look like a Netscape" in s
+            or "no longer valid" in s
+            or "timed out" in low or "timeout" in low
+            or "connection reset" in low
+            or "http error 403" in low or "403 client error" in low
+            or "forbidden" in low)
 
 
 def _ydl_opts(extra=None, clients=None, use_auth=True):
@@ -1371,8 +1377,12 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
             duration = int(round(float(info["duration"])))
     else:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
-                info = ydl.extract_info(url, download=False) or {}
+            _EXTRACT_SLOTS.acquire()
+            try:
+                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist", "socket_timeout": 60}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
+                    info = ydl.extract_info(url, download=False) or {}
+            finally:
+                _EXTRACT_SLOTS.release()
             if info.get("duration"):
                 duration = int(round(float(info["duration"])))
         except Exception:
@@ -1413,6 +1423,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         "fragment_retries": 5,
         "concurrent_fragment_downloads": 4,
         "merge_output_format": "mp4/mkv" if not is_audio else None,
+        "socket_timeout": 60,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
     }, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))
@@ -1701,8 +1712,12 @@ def _job_worker(job_id):
                 raise DownloadCancelled("USER_CANCELLED")
             pl_info = None
             try:
-                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
-                    pl_info = ydl.extract_info(u, download=False) or {}
+                _EXTRACT_SLOTS.acquire()
+                try:
+                    with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist", "socket_timeout": 60}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
+                        pl_info = ydl.extract_info(u, download=False) or {}
+                finally:
+                    _EXTRACT_SLOTS.release()
             except Exception:
                 pl_info = None
             entries = (pl_info or {}).get("entries")
