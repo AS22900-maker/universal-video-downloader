@@ -956,7 +956,11 @@ _jobs_lock = threading.Lock()
 # aria2 and together OOM-kill the whole server process — the site then
 # "breaks" mid-download until Railway restarts it. Extra jobs wait here
 # (in their own worker thread) instead of running concurrently.
-_JOB_SLOTS = threading.Semaphore(1)
+try:
+    _JOB_CONCURRENCY = max(1, min(8, int(os.environ.get("JOB_CONCURRENCY", "4"))))
+except Exception:
+    _JOB_CONCURRENCY = 4
+_JOB_SLOTS = threading.Semaphore(_JOB_CONCURRENCY)
 
 
 def _fmt_hms(sec):
