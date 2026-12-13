@@ -361,62 +361,137 @@ def _get_aria2c_exe():
 
 _COOKIE_FILE = None
 _COOKIE_HASH = None
+_COOKIE_LOCK = threading.Lock()
+
+
+def _parse_cookie_lines(_txt):
+    """Parse Netscape cookie lines tolerantly (tabs or whitespace fields)."""
+    _out = {}
+    for _ln in _txt.splitlines():
+        _body = _ln[len("#HttpOnly_"):] if _ln.startswith("#HttpOnly_") else _ln
+        if not _body or _body.startswith("#"):
+            continue
+        _parts = _body.split("\t")
+        if len(_parts) < 7:
+            _ws = _body.split()
+            if len(_ws) >= 7:
+                _parts = _ws
+            else:
+                continue
+        _out[(_parts[0].lstrip("."), _parts[5], _parts[2])] = "\t".join(_parts[:7])
+    return _out
+
+
+def _normalize_cookie_env(raw):
+    """Accept every way YOUTUBE_COOKIES may arrive and return Netscape lines.
+
+    Handles: real newlines, literal \\n / \\t escapes, whitespace-separated
+    fields, and raw Cookie-header format ("SID=..; HSID=..; LOGIN_INFO=..").
+    """
+    raw = (raw or "").lstrip("\ufeff").strip()
+    if "\\n" in raw:
+        raw = raw.replace("\\n", "\n")
+    if "\\t" in raw:
+        raw = raw.replace("\\t", "\t")
+    if raw and "\t" not in raw and ";" in raw and "=" in raw:
+        _pairs = []
+        for _chunk in raw.replace("\n", ";").split(";"):
+            _chunk = _chunk.strip()
+            if _chunk and "=" in _chunk:
+                _pairs.append(_chunk)
+        if _pairs:
+            _lines = []
+            for _dom in (".youtube.com", ".google.com"):
+                for _p in _pairs:
+                    _n, _v = _p.split("=", 1)
+                    _lines.append(
+                        f"{_dom}\tTRUE\t/\tTRUE\t2000000000\t{_n.strip()}\t{_v.strip()}"
+                    )
+            return "\n".join(_lines)
+    return "\n".join(_l for _l in raw.splitlines() if _l.strip())
 
 
 def _cookie_file():
     """Optional server-side YouTube cookies (netscape format) from env.
 
     Set YOUTUBE_COOKIES to the cookies.txt content (e.g. in Railway env
-    vars). Returns a temp file path, or None when unset/invalid.
+    vars). Returns a snapshot file path, or None when unset/invalid.
+
+    Robustness (fixes the recurring "'yt_cookies.txt' does not look like a
+    Netscape format cookies file"): the canonical cookie file is only ever
+    written atomically (tempfile + os.replace) under a lock, and yt-dlp
+    receives a fresh disposable snapshot copy per call — yt-dlp rewrites
+    its cookiefile in place (truncate-then-write), so sharing one path
+    across threads lets a load observe an empty/partial file. The returned
+    snapshot is verified loadable before it is handed out.
     """
     global _COOKIE_FILE, _COOKIE_HASH
-    import os as _os
-    raw = _os.environ.get("YOUTUBE_COOKIES", "").strip()
-    if "\\n" in raw and "\n" not in raw:
-        raw = raw.replace("\\n", "\n")
+    raw = _normalize_cookie_env(os.environ.get("YOUTUBE_COOKIES", ""))
     if not raw:
         return None
     import hashlib as _hashlib
     digest = _hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
-    _desired = raw if raw.startswith("#") else ("# Netscape HTTP Cookie File\n" + raw)
-
-    def _parse_cookies(_txt):
-        _out = {}
-        for _ln in _txt.splitlines():
-            _body = _ln[len("#HttpOnly_"):] if _ln.startswith("#HttpOnly_") else _ln
-            if not _body or _body.startswith("#"):
-                continue
-            _parts = _body.split("\t")
-            if len(_parts) >= 7:
-                _out[(_parts[0].lstrip("."), _parts[5], _parts[2])] = _ln
-        return _out
-
-    try:
-        # Prefer a persistent volume when mounted; otherwise temp dir.
-        _vol = Path("/data")
-        path = (_vol / "yt_cookies.txt") if _vol.is_dir() else (Path(tempfile.gettempdir()) / "yt_cookies.txt")
-        # Merge: env snapshot is the base; cookies yt-dlp rotated/saved on
-        # previous runs overlay it (fresher SIDCC/SID), while LOGIN_INFO
-        # from env survives if a re-save dropped it.
-        _merged = _parse_cookies(_desired)
+    with _COOKIE_LOCK:
         try:
-            if path.exists():
-                for _k, _v in _parse_cookies(path.read_text(encoding="utf-8", errors="ignore")).items():
-                    _merged[_k] = _v
+            _vol = Path("/data")
+            base_dir = _vol if _vol.is_dir() else Path(tempfile.gettempdir())
+            canonical = base_dir / "yt_cookies.txt"
+            _merged = _parse_cookie_lines(raw)
+            try:
+                if canonical.is_file():
+                    for _k, _v in _parse_cookie_lines(
+                        canonical.read_text(encoding="utf-8", errors="ignore")
+                    ).items():
+                        _merged[_k] = _v
+            except Exception:
+                pass
+            if not _merged:
+                return None
+            _content = (
+                "# Netscape HTTP Cookie File\n" + "\n".join(_merged.values()) + "\n"
+            )
+
+            def _atomic_write(_dest, _data):
+                _tmp = _dest.with_name(f".{_dest.name}.{os.getpid()}.tmp")
+                _tmp.write_text(_data, encoding="utf-8")
+                os.replace(_tmp, _dest)
+
+            try:
+                _cur = (
+                    canonical.read_text(encoding="utf-8", errors="ignore")
+                    if canonical.is_file()
+                    else None
+                )
+            except Exception:
+                _cur = None
+            if _cur != _content:
+                _atomic_write(canonical, _content)
+            # Disposable per-call snapshot: yt-dlp may rewrite it freely.
+            snap = base_dir / f"yt_cookies_run_{uuid.uuid4().hex[:12]}.txt"
+            _atomic_write(snap, _content)
+            # Opportunistic cleanup of stale snapshots (in-flight saves recreate if needed).
+            try:
+                _now = time.time()
+                for _old in base_dir.glob("yt_cookies_run_*.txt"):
+                    try:
+                        if _now - _old.stat().st_mtime > 3600:
+                            _old.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            # Verify the snapshot really loads as Netscape format.
+            import http.cookiejar as _cj
+
+            _jar = _cj.MozillaCookieJar(str(snap))
+            _jar.load(ignore_discard=True, ignore_expires=True)
+            if len(_jar) == 0:
+                return None
+            _COOKIE_FILE = str(snap)
+            _COOKIE_HASH = digest
+            return _COOKIE_FILE
         except Exception:
-            pass
-        _content = "# Netscape HTTP Cookie File\n" + "\n".join(_merged.values()) + "\n"
-        try:
-            if not (path.exists() and path.read_text(encoding="utf-8", errors="ignore") == _content):
-                path.write_text(_content, encoding="utf-8")
-        except Exception:
-            path = Path(tempfile.gettempdir()) / "yt_cookies.txt"
-            path.write_text(_content, encoding="utf-8")
-        _COOKIE_FILE = str(path)
-        _COOKIE_HASH = digest
-        return _COOKIE_FILE
-    except Exception:
-        return None
+            return None
 
 
 _YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"], ["web"]]
