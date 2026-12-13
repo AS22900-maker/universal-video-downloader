@@ -957,9 +957,9 @@ _jobs_lock = threading.Lock()
 # "breaks" mid-download until Railway restarts it. Extra jobs wait here
 # (in their own worker thread) instead of running concurrently.
 try:
-    _JOB_CONCURRENCY = max(1, min(8, int(os.environ.get("JOB_CONCURRENCY", "4"))))
+    _JOB_CONCURRENCY = max(1, min(8, int(os.environ.get("JOB_CONCURRENCY", "8"))))
 except Exception:
-    _JOB_CONCURRENCY = 4
+    _JOB_CONCURRENCY = 8
 _JOB_SLOTS = threading.Semaphore(_JOB_CONCURRENCY)
 
 
