@@ -445,6 +445,20 @@ def _cookie_file():
                         _merged[_k] = _v
             except Exception:
                 pass
+            # Merge back cookies yt-dlp rotated into the previous snapshot
+            # (it saves on close) so the session stays fresher longer.
+            # Tolerant parse: a mid-save snapshot just yields fewer lines.
+            _prev_snap = _COOKIE_FILE
+            if _prev_snap:
+                try:
+                    _pp = Path(_prev_snap)
+                    if _pp.is_file() and _pp != canonical:
+                        for _k, _v in _parse_cookie_lines(
+                            _pp.read_text(encoding="utf-8", errors="ignore")
+                        ).items():
+                            _merged[_k] = _v
+                except Exception:
+                    pass
             if not _merged:
                 return None
             _content = (
@@ -503,7 +517,17 @@ def _is_bot_error(exc):
             or "new_player_ytcfg" in s)
 
 
-def _ydl_opts(extra=None, clients=None):
+def _is_buryable_error(exc):
+    """Failure classes that must never reach the visitor: bot walls and
+    cookie-file/scope errors. These are retried server-side (rotating
+    clients and cookie modes) until success or explicit user cancel."""
+    s = str(exc)
+    return (_is_bot_error(exc)
+            or "does not look like a Netscape" in s
+            or "no longer valid" in s)
+
+
+def _ydl_opts(extra=None, clients=None, use_auth=True):
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -522,7 +546,7 @@ def _ydl_opts(extra=None, clients=None):
     # same as before. tv_samsung is deliberately excluded (its error
     # responses poison the merged result). With YOUTUBE_COOKIES env set,
     # authenticated defaults are used instead. Other sites ignore this.
-    cookie_file = _cookie_file()
+    cookie_file = _cookie_file() if use_auth else None
     if cookie_file:
         opts["cookiefile"] = cookie_file
         if clients:
@@ -596,15 +620,26 @@ def _extract_info_sync_raw(url: str):
     # failures without a redeploy.
     info = None
     _last_ex = None
-    for _clients in _YT_CLIENT_SETS:
+    # Never fail on the first wall: cycle every player client WITH operator
+    # auth cookies, then every client WITHOUT them (persistent visitor
+    # cookies), then re-try the two most reliable authenticated clients.
+    # The wall is intermittent per client/session, so the expanded cycle
+    # recovers the overwhelming majority of failures inside this request.
+    _attempts = (
+        [(_c, True) for _c in _YT_CLIENT_SETS]
+        + [(_c, False) for _c in _YT_CLIENT_SETS]
+        + [(_YT_CLIENT_SETS[0], True), (_YT_CLIENT_SETS[1], True)]
+    ) * 2
+    for _clients, _auth in _attempts:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=_clients)) as ydl:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=_clients, use_auth=_auth)) as ydl:
                 info = ydl.extract_info(url, download=False)
             break
         except Exception as _ex:
             _last_ex = _ex
-            if not _is_bot_error(_ex):
+            if not _is_buryable_error(_ex):
                 raise
+            time.sleep(1)
     else:
         raise _last_ex
     if not info:
@@ -747,6 +782,10 @@ def _extract_info_sync_raw(url: str):
 # YouTube again — every avoided extraction extends the egress IP's life.
 _INFO_CACHE = {}
 _INFO_CACHE_TTL = 600
+# Cap concurrent LIVE extractions: a burst of visitors queues here instead
+# of smashing YouTube from one egress IP in the same second (which trips
+# the bot wall for everyone). Cache hits never wait on this.
+_EXTRACT_SLOTS = threading.BoundedSemaphore(3)
 
 # --- Usage/error logging (privacy-safe: NO urls, titles or IPs stored) ---
 # Counters + a bounded ring buffer of classified events, mirrored as
@@ -802,7 +841,16 @@ def _extract_info_sync(url: str):
     hit = _INFO_CACHE.get(key)
     if hit and time.time() - hit[0] < _INFO_CACHE_TTL:
         return hit[1]
-    data = _extract_info_sync_raw(url)
+    _EXTRACT_SLOTS.acquire()
+    try:
+        # Re-check cache after waiting for a slot: a stampede of identical
+        # links extracts once, the rest reuse the fresh cache entry.
+        hit = _INFO_CACHE.get(key)
+        if hit and time.time() - hit[0] < _INFO_CACHE_TTL:
+            return hit[1]
+        data = _extract_info_sync_raw(url)
+    finally:
+        _EXTRACT_SLOTS.release()
     if len(_INFO_CACHE) > 500:
         _INFO_CACHE.clear()
     _INFO_CACHE[key] = (time.time(), data)
@@ -1319,7 +1367,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
             duration = int(round(float(info["duration"])))
     else:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"))) as ydl:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
                 info = ydl.extract_info(url, download=False) or {}
             if info.get("duration"):
                 duration = int(round(float(info["duration"])))
@@ -1363,7 +1411,7 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
         "merge_output_format": "mp4/mkv" if not is_audio else None,
         "progress_hooks": [_job_progress_hook(job)],
         "logger": _JobLogger(job),
-    }, clients=cfg.get("_clients"))
+    }, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))
     if fmt_sort:
         opts["format_sort"] = fmt_sort
 
@@ -1649,7 +1697,7 @@ def _job_worker(job_id):
                 raise DownloadCancelled("USER_CANCELLED")
             pl_info = None
             try:
-                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"))) as ydl:
+                with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=cfg.get("_clients"), use_auth=not cfg.get("_force_visitor"))) as ydl:
                     pl_info = ydl.extract_info(u, download=False) or {}
             except Exception:
                 pl_info = None
@@ -1693,9 +1741,13 @@ def _job_worker(job_id):
             out_dir = jobdir / _safe_dirname(pl_title) if pl_title else jobdir / "items"
             # Attempts cycle player clients on bot-wall errors (visionos ->
             # android_vr -> ios -> web); other errors get one batch retry.
-            attempts = len(_YT_CLIENT_SETS)
+            # 6 authenticated clients + 6 visitor-cookie clients per cycle;
+            # bot/cookie failures then bury-retry (see below) instead of failing.
+            attempts = len(_YT_CLIENT_SETS) * 2
             _generic_retry_used = False
-            for attempt in range(attempts):
+            attempt = 0
+            while True:
+                attempt += 1
                 try:
                     got = _download_one_item(job, cfg, item_url, out_dir, item_info)
                     files.extend(got)
@@ -1705,7 +1757,7 @@ def _job_worker(job_id):
                 except Exception as item_ex:
                     if job.get("cancel"):
                         raise DownloadCancelled("USER_CANCELLED")
-                    if _is_bot_error(item_ex):
+                    if _is_buryable_error(item_ex):
                         _cur = cfg.get("_clients")
                         _nxt = None
                         if _cur is None:
@@ -1715,14 +1767,33 @@ def _job_worker(job_id):
                                 if _set == _cur and _i + 1 < len(_YT_CLIENT_SETS):
                                     _nxt = _YT_CLIENT_SETS[_i + 1]
                                     break
-                        if _nxt is not None and attempt < attempts - 1:
+                        if _nxt is None and not cfg.get("_force_visitor") and attempt < attempts:
+                            cfg["_force_visitor"] = True
+                            cfg["_clients"] = _YT_CLIENT_SETS[0]
+                            _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] استمر جدار الحماية مع المصادقة — إعادة المحاولة بكوكيز زائر وعميل بديل ({_YT_CLIENT_SETS[0][0]})")
+                            time.sleep(3)
+                            if job.get("cancel"):
+                                raise DownloadCancelled("USER_CANCELLED")
+                            continue
+                        if attempt >= attempts:
+                            # Bury this failure class completely: reset the
+                            # cycle and keep retrying until success/cancel.
+                            cfg["_force_visitor"] = False
+                            cfg["_clients"] = None
+                            attempt = 0
+                            _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] يوتيوب ما زال يحجب الخادم — نواصل إعادة المحاولة تلقائياً حتى ينجح التحميل")
+                            time.sleep(10)
+                            if job.get("cancel"):
+                                raise DownloadCancelled("USER_CANCELLED")
+                            continue
+                        if _nxt is not None and attempt < attempts:
                             cfg["_clients"] = _nxt
                             _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] جدار حماية يوتيوب على العميل الحالي — إعادة المحاولة بعميل تشغيل بديل ({_nxt[0]})")
                             time.sleep(3)
                             if job.get("cancel"):
                                 raise DownloadCancelled("USER_CANCELLED")
                             continue
-                    elif cfg["_batch"] and not _generic_retry_used and attempt < attempts - 1:
+                    elif cfg["_batch"] and not _generic_retry_used and attempt < attempts:
                         _generic_retry_used = True
                         _job_log(job, f"[{idx}/{len(queue)}] [تنبيه] إعادة المحاولة بعد خطأ عابر: {str(item_ex)[:160]}")
                         time.sleep(3)
