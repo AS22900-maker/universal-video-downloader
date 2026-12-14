@@ -361,6 +361,8 @@
   .foot-bottom{border-top:1px solid rgba(255,255,255,.10); margin-top:34px; padding-top:19px; text-align:center; color:#7c8aa0; font-size:12.5px; line-height:2; font-weight:600}
   .foot-bottom .ver{font-family:Inter,sans-serif; direction:ltr; unicode-bidi:isolate; color:#9aa7bd}
 
+  .mobile-bottom-bar{display:none}
+
   /* ===== تابلت ===== */
   @media (max-width:1023px){
     .grid4{grid-template-columns:repeat(2,1fr)}
@@ -394,18 +396,30 @@
     .logbox{height:104px}
     .grid4,.grid3{grid-template-columns:1fr}
     .foot-grid{grid-template-columns:1fr; gap:24px}
-    .wrap-pad{padding-bottom:104px}
-    /* شريط الإجراءات السفلي الثابت — خاص بالجوال */
-    .btnrow{
-      position:fixed; inset-inline:0; bottom:0; z-index:70; margin:0;
-      flex-wrap:nowrap; align-items:stretch;
-      background:rgba(255,255,255,.96); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-      border-top:1.5px solid var(--line-strong); box-shadow:0 -8px 24px -12px rgba(15,23,42,.25);
-      padding:10px 12px calc(10px + env(safe-area-inset-bottom));
-    }
+    .wrap-pad{padding-bottom:150px}
+    /* أزرار الأداة داخل البطاقة — الشريط السفلي مخصص للتنقل */
+    .btnrow{flex-direction:column; gap:10px; margin-top:16px}
     .btnrow .hint{display:none}
-    .btnrow #downloadBtn{flex:1; height:54px; font-size:15.5px; border-radius:13px}
-    .btnrow #checkBtn{height:54px; width:122px; padding-inline:10px; border-radius:13px}
+    .btnrow #downloadBtn{width:100%; height:56px; font-size:16px; border-radius:14px}
+    .btnrow #checkBtn{width:100%; height:50px; border-radius:13px}
+    .btnrow #cancelBtn{width:100%; height:52px; border-radius:13px}
+    /* شريط التنقل السفلي (نمط GameVault) — خاص بالجوال */
+    .mobile-bottom-bar{
+      display:flex; position:fixed; inset-inline:0; bottom:0; z-index:80;
+      background:rgba(255,255,255,.97); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+      border-top:1.5px solid var(--line-strong); box-shadow:0 -10px 28px -14px rgba(15,23,42,.35);
+      padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+    }
+    .mbb-btn{
+      flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+      background:none; border:0; border-radius:12px; padding:7px 2px 5px; min-height:52px;
+      color:#52607a; font-family:inherit; font-weight:700; font-size:10.5px; line-height:1.3;
+      text-decoration:none; cursor:pointer;
+    }
+    .mbb-btn svg{width:22px; height:22px}
+    .mbb-btn:active{background:var(--green-soft)}
+    .mbb-btn.active{color:var(--green-dark); background:var(--green-soft)}
+    .mbb-support{color:#e11d48}
   }
   @media (prefers-reduced-motion:reduce){
     *{animation:none!important; transition:none!important}
@@ -657,6 +671,29 @@
   </div>
 </footer>
 
+<nav class="mobile-bottom-bar" aria-label="التنقل السفلي">
+  <a class="mbb-btn active" href="#tool">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M6 11l6 6 6-6"/><path d="M4 21h16"/></svg>
+    <span data-i18n="mbb_home">التحميل</span>
+  </a>
+  <a class="mbb-btn" href="#sites">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>
+    <span data-i18n="mbb_sites">المواقع</span>
+  </a>
+  <a class="mbb-btn" href="#features">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+    <span data-i18n="mbb_features">المميزات</span>
+  </a>
+  <a class="mbb-btn" href="#faq">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.4A2.6 2.6 0 1 1 12 14.6"/><path d="M12 17.8h.01"/></svg>
+    <span data-i18n="mbb_faq">الأسئلة</span>
+  </a>
+  <button class="mbb-btn mbb-support" id="mbbSupportBtn" type="button">
+    <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+    <span data-i18n="support_btn">ادعمنا</span>
+  </button>
+</nav>
+
 <div class="modal hidden" id="supportModal">
   <div class="modal-card" role="dialog" aria-modal="true">
     <button class="modal-x" id="supportClose" type="button" aria-label="Close">×</button>
@@ -710,6 +747,26 @@
     renderSupportMethods();
     document.getElementById("supportModal").classList.remove("hidden");
   });
+  var mbbSupport = document.getElementById("mbbSupportBtn");
+  if (mbbSupport) mbbSupport.addEventListener("click", function () {
+    renderSupportMethods();
+    document.getElementById("supportModal").classList.remove("hidden");
+  });
+  // Scroll-spy: highlight the mobile bottom-bar item for the visible section.
+  (function () {
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        document.querySelectorAll(".mbb-btn").forEach(function (b) {
+          b.classList.toggle("active", b.getAttribute("href") === "#" + e.target.id);
+        });
+      });
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    ["tool", "sites", "features", "faq"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) obs.observe(el);
+    });
+  })();
   document.getElementById("supportClose").addEventListener("click", function () {
     document.getElementById("supportModal").classList.add("hidden");
   });
@@ -786,16 +843,21 @@
   }
   function armPopunderOnDownload() {
     // Popunder: احذف نسخة السكربت السابقة ثم حمّل نسخة جديدة لهذه الضغطة.
-    document.querySelectorAll('script[src*="smugtone.com/crDs9H6"]').forEach(function (s) { s.remove(); });
-    loadAdScript(HILLTOP_POPUNDER_SRC, false);
+    var _mobileAd = window.matchMedia("(max-width: 767px)").matches;
+    if (!_mobileAd) {
+      document.querySelectorAll('script[src*="smugtone.com/crDs9H6"]').forEach(function (s) { s.remove(); });
+      loadAdScript(HILLTOP_POPUNDER_SRC, false);
+    }
     // نظّف ودجت السلايدر القديم إن وُجد (أُبقي إزالته من الصفحة).
     document.querySelectorAll('script[src*="byX.VDs"]').forEach(function (s) { s.remove(); });
     document.querySelectorAll('[class*="rmp-"], [class*="▶"]').forEach(function (el) { if (el.parentNode) el.remove(); });
     // إعلان فيديو جديد مع كل تحميل عبر VAST مباشر.
     startVideoAd();
     // إعادة تحميل بقية المناطق مع كل تحميل أيضاً (طلب انطباع جديد لكل عملية)
-    document.querySelectorAll('script[src*="b_XTVhszd"]').forEach(function (s) { s.remove(); });
-    loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
+    if (!_mobileAd) {
+      document.querySelectorAll('script[src*="b_XTVhszd"]').forEach(function (s) { s.remove(); });
+      loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
+    }
     var _slot = document.getElementById("adSlotTop");
     if (_slot) {
       _slot.innerHTML = "";
@@ -803,7 +865,7 @@
       else loadBanner(HILLTOP_BANNER_MOBILE, "adSlotTop");
     }
   }
-  loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
+  if (window.matchMedia("(min-width: 768px)").matches) loadAdScript(HILLTOP_INPAGEPUSH_SRC, true);
   if (window.matchMedia("(min-width: 768px)").matches) loadBanner(HILLTOP_BANNER_DESKTOP, "adSlotTop");
   else loadBanner(HILLTOP_BANNER_MOBILE, "adSlotTop");
 
@@ -814,6 +876,10 @@
       nav_sites: "المواقع المدعومة",
       nav_how: "طريقة الاستخدام",
       nav_faq: "الأسئلة الشائعة",
+      mbb_home: "التحميل",
+      mbb_sites: "المواقع",
+      mbb_features: "المميزات",
+      mbb_faq: "الأسئلة",
       nav_cta: "حمّل الآن",
       hero_badge: "مجاني بالكامل — بدون إنشاء حساب",
       hero_h: "حمّل أي فيديو من أي موقع",
@@ -931,6 +997,10 @@
       nav_sites: "Supported Sites",
       nav_how: "How It Works",
       nav_faq: "FAQ",
+      mbb_home: "Download",
+      mbb_sites: "Sites",
+      mbb_features: "Features",
+      mbb_faq: "FAQ",
       nav_cta: "Download Now",
       hero_badge: "Free forever — no sign-up needed",
       hero_h: "Download any video from any site",
