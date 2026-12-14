@@ -603,7 +603,10 @@ def _is_buryable_error(exc):
             or "rate-limited" in low or "rate limited" in low
             or "try again later" in low
             or "this video is unavailable" in low or "video is unavailable" in low
-            or "isn't available" in low)
+            or "isn't available" in low
+            or "requested format is not available" in low
+            or "format is not available" in low
+            or "only images are available" in low)
 
 
 _PLAYER_GATE_LOCK = threading.Lock()
