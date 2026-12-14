@@ -718,6 +718,7 @@ def _extract_info_sync_raw(url: str):
     # cookies), then re-try the two most reliable authenticated clients.
     # The wall is intermittent per client/session, so the expanded cycle
     # recovers the overwhelming majority of failures inside this request.
+    _cycle_start = time.time()
     _attempts = (
         [(_c, True) for _c in _YT_CLIENT_SETS]
         + [(_c, False) for _c in _YT_CLIENT_SETS]
@@ -736,6 +737,10 @@ def _extract_info_sync_raw(url: str):
                 # extend it. Surface quickly instead of spinning.
                 raise
             if not _is_buryable_error(_ex):
+                raise
+            if time.time() - _cycle_start > 45:
+                # Hard budget: surface the failure instead of spinning for
+                # minutes (the measured worst case was ~140s of cycling).
                 raise
             time.sleep(1)
     else:

@@ -1533,6 +1533,17 @@
     });
   }
 
+  // PC sleep/off freezes the page mid-fetch: on wake the pending promise
+  // may never settle, leaving an endless "analyzing" spinner. Reset the
+  // analyzing UI when the page becomes visible again instead of spinning.
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && state._analyzing) {
+      state._analyzing = false;
+      buildQualityOptions();
+      setStatus(t("ready"), "");
+    }
+  });
+
   checkBtn.onclick = function () {
     if (state.downloading) return;
     var raw = urlTa.value.trim();
