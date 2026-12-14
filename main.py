@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -65,6 +66,31 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+
+# The single-page frontend is ~100KB of inline HTML/CSS/JS; compress it.
+class _NoGzipDownloadMiddleware(GZipMiddleware):
+    """GZip for the page/API, but never for media downloads (already
+    compressed; gzipping them only burns CPU under parallel jobs)."""
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path", "").startswith("/api/download"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_NoGzipDownloadMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 # --- XHamster extractor fix (same patch as the desktop app) ---
@@ -208,15 +234,40 @@ def ensure_xhamster_fix():
 ensure_xhamster_fix()
 
 
+_HITS_LOCK = threading.Lock()
+
+
+def _client_ip(request: Request) -> str:
+    """Real visitor IP behind Railway's proxy.
+
+    The edge proxy appends the client address to X-Forwarded-For; the last
+    entry is the one added by the trusted proxy (entries a client may have
+    forged itself sit earlier in the list). Falls back to the socket peer
+    for local/dev requests without the header.
+    """
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
+    return request.client.host if request.client else "unknown"
+
+
 def _rate_limit(request: Request, kind: str):
     limit, window = RATE_LIMITS[kind]
-    ip = request.client.host if request.client else "unknown"
+    ip = _client_ip(request)
     now = time.time()
-    bucket = [t for t in _hits.get(ip, []) if now - t < window]
-    if len(bucket) >= limit:
-        raise HTTPException(status_code=429, detail="Too many requests, please wait a minute.")
-    bucket.append(now)
-    _hits[ip] = bucket
+    with _HITS_LOCK:
+        bucket = [t for t in _hits.get(ip, []) if now - t < window]
+        if len(bucket) >= limit:
+            raise HTTPException(status_code=429, detail="Too many requests, please wait a minute.")
+        bucket.append(now)
+        _hits[ip] = bucket
+        # Keep the per-IP map bounded: drop buckets that have been idle
+        # for an hour once it grows past a sane size.
+        if len(_hits) > 5000:
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > 3600]:
+                _hits.pop(k, None)
 
 
 def _validate_url(url: str) -> str:
@@ -227,15 +278,31 @@ def _validate_url(url: str) -> str:
     host = parsed.hostname.lower()
     if host in ("localhost",) or host.endswith(".local"):
         raise HTTPException(status_code=400, detail="Local addresses are not allowed.")
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
+
+    def _ensure_public(addr: str):
         try:
-            ip = ipaddress.ip_address(socket.gethostbyname(host))
-        except Exception:
-            ip = None
-    if ip is not None and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved):
-        raise HTTPException(status_code=400, detail="Local/private addresses are not allowed.")
+            ip = ipaddress.ip_address(addr.split("%", 1)[0])
+        except ValueError:
+            return
+        # is_global rejects private, loopback, link-local, reserved,
+        # multicast, unspecified and shared (CGNAT) ranges in one check.
+        if not ip.is_global:
+            raise HTTPException(status_code=400, detail="Local/private addresses are not allowed.")
+
+    try:
+        _ensure_public(host)  # literal IPv4/IPv6
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        infos = []
+    # Every resolved address (A and AAAA) must be public, not just the
+    # first IPv4 one: a hostname with one private record must not pass.
+    for info in infos:
+        _ensure_public(str(info[4][0]))
     return url
 
 
@@ -987,11 +1054,20 @@ _jobs_lock = threading.Lock()
 # aria2 and together OOM-kill the whole server process — the site then
 # "breaks" mid-download until Railway restarts it. Extra jobs wait here
 # (in their own worker thread) instead of running concurrently.
+# 8 parallel heavy jobs (as requested). Note: each yt-dlp + ffmpeg/aria2
+# pipeline can use a lot of RAM, so on a small Railway container this can
+# OOM-kill the server. Lower JOB_CONCURRENCY (e.g. 1-2) if that happens.
 try:
     _JOB_CONCURRENCY = max(1, min(8, int(os.environ.get("JOB_CONCURRENCY", "8"))))
 except Exception:
     _JOB_CONCURRENCY = 8
 _JOB_SLOTS = threading.Semaphore(_JOB_CONCURRENCY)
+# Bound the number of live job threads (running + waiting for a slot) so a
+# flood of requests cannot spawn unbounded threads. Extra jobs are refused.
+try:
+    MAX_ACTIVE_JOBS = max(1, int(os.environ.get("MAX_ACTIVE_JOBS", "20")))
+except Exception:
+    MAX_ACTIVE_JOBS = 20
 
 
 def _fmt_hms(sec):
@@ -1436,9 +1512,6 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
     # long sources but reliable and cancel-responsive throughout.
     ffmpeg_exe = _find_ffmpeg()
     local_clip = bool(clip and ffmpeg_exe)
-
-    if local_clip and not ffmpeg_exe:
-        raise ValueError("أداة ffmpeg مطلوبة لإتمام عملية الاقتطاع وهي غير متوفرة على الخادم")
 
     opts = _ydl_opts({
         "outtmpl": str(out_dir / "%(title).80s.%(ext)s"),
@@ -1897,6 +1970,7 @@ def _job_worker(job_id):
 
 def _prune_old_jobs():
     now = time.time()
+    dirs = []
     with _jobs_lock:
         old = [
             jid for jid, j in _jobs.items()
@@ -1904,7 +1978,13 @@ def _prune_old_jobs():
             and now - (j.get("finished_at") or j["created_at"]) > 600
         ]
         for jid in old:
-            _jobs.pop(jid, None)
+            job = _jobs.pop(jid, None)
+            if job and job.get("dir"):
+                dirs.append(job["dir"])
+    # Delete outside the lock: an abandoned job (result never downloaded)
+    # otherwise keeps its files on disk until the container restarts.
+    for d in dirs:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _cleanup_job(job_id):
@@ -1956,6 +2036,10 @@ async def create_job(payload: JobRequest, request: Request):
     except Exception:
         pass
     _prune_old_jobs()
+    with _jobs_lock:
+        active_jobs = sum(1 for j in _jobs.values() if j["state"] == "running")
+    if active_jobs >= MAX_ACTIVE_JOBS:
+        raise HTTPException(status_code=503, detail="الخادم مشغول بعدد كبير من المهام الآن — حاول بعد قليل")
     job_id = uuid.uuid4().hex
     jobdir = Path(tempfile.mkdtemp(prefix="udl-job-"))
     job = {
@@ -2059,6 +2143,7 @@ def site_icon(request: Request):
 
 
 @app.get("/")
+@app.head("/")
 def home():
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 

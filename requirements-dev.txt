@@ -1,0 +1,2 @@
+# Test-only dependencies (production requirements stay in requirements.txt)
+pytest>=8,<10

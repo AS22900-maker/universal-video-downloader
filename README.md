@@ -85,13 +85,15 @@ directory `/`). Settings that keep deploys healthy there:
 - **Healthcheck Path: `/health`** — Railway only routes traffic to a new
   replica once the app actually serves; deploys no longer go live on a
   bare open port.
-- **One heavy job at a time.** Jobs share a single slot (`_JOB_SLOTS`);
-  extra jobs queue instead of running in parallel. On the Trial/Hobby
-  plan the replica is capped at 1GB RAM / 2 vCPU, and parallel
-  yt-dlp+ffmpeg work OOM-kills the server. All download paths share one
-  per-file cap (`MAX_FILE_MB`, default 250MB); new jobs are refused with
-  503 when the ephemeral disk has under 512MB free (`disk_free_mb` is
-  reported by `/health`).
+- **Heavy jobs run in parallel (8 by default).** `_JOB_SLOTS` is
+  `JOB_CONCURRENCY` (default 8, max 8); extra jobs queue. On the
+  Trial/Hobby plan the replica is capped at 1GB RAM / 2 vCPU, and 8
+  parallel yt-dlp+ffmpeg jobs can OOM-kill the server — lower
+  `JOB_CONCURRENCY` to 1-2 if that happens. `MAX_ACTIVE_JOBS` (default
+  20) bounds live job threads; extra requests get 503. All download
+  paths share one per-file cap (`MAX_FILE_MB`, default 250MB); new jobs
+  are refused with 503 when the ephemeral disk has under 512MB free
+  (`disk_free_mb` is reported by `/health`).
 - **Dependencies are pinned** (`requirements.txt` exact versions; the
   bgutil server is cloned at tag `2.0.2`) so a cache-miss rebuild cannot
   silently pull an incompatible upstream release.
@@ -137,32 +139,29 @@ script, `HILLTOP_*` variables):
   (7714249, mobile) — the viewport-appropriate one is injected into
   the `#adSlotTop` slot under the hero tool
 
-Verification history: the production domain
-`universal-video-downloader.onrender.com` (site 935610) is registered
-in Hilltop with its verification meta already in `<head>` — click
-**Verify site** there after deploying to Render. To unlock zone
-creation immediately, the site was verified through a temporary
-Cloudflare Tunnel domain (935612, meta verification) and the zones
-above were created there; their key-based codes serve on any host
-the page is deployed to. A static mirror of the page is deployed at
-`https://universal-video-downloader-9rs.pages.dev` (Cloudflare
-Pages, direct upload — note: the mirror is static only; `/api/*`
-calls need the FastAPI backend host). Adult ads are off.
+Verification history: the old Render domain
+`universal-video-downloader.onrender.com` (site 935610) is retired
+and now returns 404; the live backend is the Railway service
+(`universal-video-downloader-production-fc15af50.up.railway.app`,
+canonical URL in `static/index.html`). The Hilltop zones work by key
+on any host the page is served from, so no re-verification is needed
+unless a new site entry is created. Adult ads are off.
 
 The Cloudflare Pages mirror
 (`https://universal-video-downloader-9rs.pages.dev`, static upload of
-`static/index.html`) is wired to the backend through `API_BASE` in
-that copy only (public tunnel URL of the local FastAPI server; CORS
-allows the Pages origin). The main copy keeps `API_BASE = ""`
-(same-origin). If the tunnel restarts it gets a new URL — redeploy
-the mirror with the new `API_BASE`, or deploy the backend to Render
-and clear it.
+`static/index.html`) is currently stale and broken: its `API_BASE`
+still points at an expired quick tunnel, so `/api/*` calls fail there.
+The main copy keeps `API_BASE = ""` (same-origin). To make the mirror
+usable again, re-upload `static/index.html` with
+`API_BASE = "https://universal-video-downloader-production-fc15af50.up.railway.app"`
+(the Railway origin is already allowed in the CORS list) or drop the
+mirror entirely.
 
 ## Tests
 
 ```powershell
-python -m pytest -q    # or: python -m unittest via testclient-less run below
-python -c "import test_app; test_app.test_health(); test_app.test_home_page(); test_app.test_localhost_rejected(); test_app.test_bad_scheme_rejected(); print('OK')"
+pip install -r requirements-dev.txt   # pytest (production deps stay lean)
+python -m pytest -q
 ```
 
 ## Legal note

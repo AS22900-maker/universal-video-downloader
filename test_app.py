@@ -95,6 +95,16 @@ class _FakeYDL:
         return False
 
     def extract_info(self, url, download=False):
+        # Playlist sampling recursively extracts entry URLs: answer those
+        # with a plain video so the fake cannot recurse forever.
+        if self.payload.get("_type") == "playlist" and "playlist" not in url:
+            return {
+                "title": "entry", "duration": 30,
+                "formats": [{
+                    "format_id": "e1", "ext": "mp4", "width": 640, "height": 360,
+                    "vcodec": "avc", "acodec": "aac", "url": "https://cdn.example.com/e.mp4",
+                }],
+            }
         return dict(self.payload)
 
 
@@ -160,3 +170,42 @@ def test_bot_error_message_is_friendly():
     err = r.json()["error"]
     assert "يوتيوب" in err
     assert "Sign in to confirm" not in err
+
+
+def test_hostname_resolving_private_rejected():
+    # A public-looking name that resolves to a private address must be
+    # rejected too, not only literal IPs.
+    fake = [(None, None, None, None, ("10.0.0.5", 0))]
+    with patch.object(main.socket, "getaddrinfo", return_value=fake):
+        r = client.post("/api/info", json={"url": "http://internal.example.com/video"})
+    assert r.status_code == 400
+
+
+def test_security_headers():
+    r = client.get("/health")
+    assert r.headers["X-Content-Type-Options"] == "nosniff"
+    assert r.headers["X-Frame-Options"] == "DENY"
+    assert "Strict-Transport-Security" in r.headers
+
+
+def test_head_home():
+    r = client.head("/")
+    assert r.status_code == 200
+
+
+def test_prune_removes_job_dir():
+    import tempfile
+    import time
+    from pathlib import Path
+
+    d = Path(tempfile.mkdtemp(prefix="udl-prune-test-"))
+    (d / "result.bin").write_bytes(b"x")
+    jid = "test-prune-job"
+    with main._jobs_lock:
+        main._jobs[jid] = {
+            "id": jid, "state": "done", "dir": str(d),
+            "created_at": time.time() - 3600, "finished_at": time.time() - 3600,
+        }
+    main._prune_old_jobs()
+    assert jid not in main._jobs
+    assert not d.exists()
