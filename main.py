@@ -658,11 +658,16 @@ def _extract_info_sync_raw(url: str):
     ) * 2
     for _clients, _auth in _attempts:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist"}, clients=_clients, use_auth=_auth)) as ydl:
+            with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist", "extractor_retries": 1}, clients=_clients, use_auth=_auth)) as ydl:
                 info = ydl.extract_info(url, download=False)
             break
         except Exception as _ex:
             _last_ex = _ex
+            _low = str(_ex).lower()
+            if "rate-limited" in _low or "rate limited" in _low:
+                # Session capped for up to an hour: further cycles only
+                # extend it. Surface quickly instead of spinning.
+                raise
             if not _is_buryable_error(_ex):
                 raise
             time.sleep(1)
@@ -2110,7 +2115,8 @@ async def info_endpoint(payload: InfoRequest, request: Request):
     except HTTPException:
         raise
     except Exception as exc:  # yt-dlp errors carry user-readable messages
-        if _is_bot_error(exc):
+        _low = str(exc).lower()
+        if _is_bot_error(exc) or "rate-limited" in _low or "rate limited" in _low:
             _log_event("info_fail", cat="bot_wall")
             # Raw yt-dlp text ("Sign in to confirm you're not a bot...") reads
             # like the site itself is broken. Name the real cause instead:

@@ -896,7 +896,7 @@
       err_empty: "يرجى لصق رابط الفيديو أولاً!",
       err_invalid: "الرابط غير صالح (يجب أن يبدأ بـ http:// أو https://)!",
       err_order: "وقت النهاية يجب أن يكون أكبر من وقت البداية!",
-      bot_busy: "يوتيوب يضغط على الخادم حالياً — جرّب بعد قليل من فضلك",
+      bot_busy: "تعذّر الوصول إلى يوتيوب رغم كل المحاولات التلقائية — حاول مرة أخرى بعد لحظات من فضلك",
       err_duration: "مدة الفيديو الفعلية ({dur}) فقط! وقت الاقتطاع المطلوب ({req}) يتجاوز مدة الفيديو.",
       downloading: "جاري التحميل...",
       dl_start: "[تحميل] بدء عملية التنزيل المباشر...",
@@ -1012,7 +1012,7 @@
       err_empty: "Please paste a video URL first!",
       err_invalid: "Invalid URL (must start with http:// or https://)!",
       err_order: "End time must be greater than Start time!",
-      bot_busy: "YouTube is rate-limiting the server right now — please try again in a few minutes",
+      bot_busy: "YouTube could not be reached despite automatic retries — please try again in a moment",
       err_duration: "Video duration is only ({dur})! Requested clip ({req}) exceeds it.",
       downloading: "Downloading...",
       dl_start: "[Download] Starting download process...",
@@ -1372,15 +1372,21 @@
     });
   }
   function apiFetch(path, opts) {
-    return fetch(API_BASE + path, opts).catch(function () { throw new Error(t("backend_down")); });
+    return fetch(API_BASE + path, opts).catch(function (e) {
+      if (e && e.name === "AbortError") throw new Error("FETCH_TIMEOUT");
+      throw new Error(t("backend_down"));
+    });
   }
 
   function fetchInfo(url) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 90000);
     return apiFetch("/api/info", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: url })
-    }).then(parseJson);
+      body: JSON.stringify({ url: url }),
+      signal: ctrl.signal
+    }).then(function (data) { clearTimeout(timer); return data; }, function (e) { clearTimeout(timer); throw e; }).then(parseJson);
   }
 
   function autoCheck(url, manual) {
@@ -1424,7 +1430,7 @@
       }
     }).catch(function (e) {
       var _m = e.message || "";
-      var _bot = _m.indexOf("Sign in to confirm") >= 0 || _m.indexOf("not a bot") >= 0 || _m.indexOf("confirm you") >= 0;
+      var _bot = _m.indexOf("Sign in to confirm") >= 0 || _m.indexOf("not a bot") >= 0 || _m.indexOf("confirm you") >= 0 || _m === "FETCH_TIMEOUT";
       setStatus(_bot ? t("bot_busy") : ("خطأ: " + (_m || t("failed"))), "err");
       buildQualityOptions();
     }).then(function () {
