@@ -601,7 +601,9 @@ def _is_buryable_error(exc):
             or "http error 403" in low or "403 client error" in low
             or "forbidden" in low
             or "rate-limited" in low or "rate limited" in low
-            or "try again later" in low)
+            or "try again later" in low
+            or "this video is unavailable" in low or "video is unavailable" in low
+            or "isn't available" in low)
 
 
 _PLAYER_GATE_LOCK = threading.Lock()
@@ -609,14 +611,14 @@ _LAST_PLAYER_TS = 0.0
 
 
 def _player_gate():
-    """Stagger YoutubeDL creations globally (min 1.5s apart) so parallel
+    """Stagger YoutubeDL creations globally (min 4s apart) so parallel
     jobs don't burst the session/IP player endpoints simultaneously —
     bursts trip YouTube's per-session rate limit (up to an hour)."""
     global _LAST_PLAYER_TS
     with _PLAYER_GATE_LOCK:
         _now = time.time()
-        _wait = max(0.0, (_LAST_PLAYER_TS + 1.5) - _now)
-        _LAST_PLAYER_TS = max(_now, _LAST_PLAYER_TS + 1.5)
+        _wait = max(0.0, (_LAST_PLAYER_TS + 4.0) - _now)
+        _LAST_PLAYER_TS = max(_now, _LAST_PLAYER_TS + 4.0)
     if _wait:
         time.sleep(_wait)
 
