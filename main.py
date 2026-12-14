@@ -278,7 +278,6 @@ def _validate_url(url: str) -> str:
     host = parsed.hostname.lower()
     if host in ("localhost",) or host.endswith(".local"):
         raise HTTPException(status_code=400, detail="Local addresses are not allowed.")
-
     def _ensure_public(addr: str):
         try:
             ip = ipaddress.ip_address(addr.split("%", 1)[0])
@@ -575,7 +574,10 @@ def _cookie_file():
             return None
 
 
-_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"], ["web"]]
+# visionos first (best format catalogue from a datacenter IP in practice);
+# mweb/web_embedded are extra no-cookie fallbacks from 2026 field reports.
+# Every attempt is still IP-scored, so rotation only helps intermittently.
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"], ["mweb"], ["web_embedded"], ["web"]]
 
 
 def _is_bot_error(exc):
@@ -628,6 +630,9 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
         "retries": 3,
         "max_filesize": MAX_FILESIZE,
         "js_runtimes": _js_runtimes_opts(),
+        # Force IPv4 (--force-ipv4): cloud IPv6 ranges get flagged by YouTube
+        # far more often, and some hosts fail only over IPv6.
+        "source_address": "0.0.0.0",
     }
     # Anonymous (no-cookies) YouTube extraction from datacenter IPs hits
     # intermittent "Sign in to confirm you're not a bot" walls that vary
@@ -1059,9 +1064,6 @@ _jobs_lock = threading.Lock()
 # aria2 and together OOM-kill the whole server process — the site then
 # "breaks" mid-download until Railway restarts it. Extra jobs wait here
 # (in their own worker thread) instead of running concurrently.
-# 8 parallel heavy jobs (as requested). Note: each yt-dlp + ffmpeg/aria2
-# pipeline can use a lot of RAM, so on a small Railway container this can
-# OOM-kill the server. Lower JOB_CONCURRENCY (e.g. 1-2) if that happens.
 try:
     _JOB_CONCURRENCY = max(1, min(8, int(os.environ.get("JOB_CONCURRENCY", "8"))))
 except Exception:
@@ -1517,6 +1519,9 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
     # long sources but reliable and cancel-responsive throughout.
     ffmpeg_exe = _find_ffmpeg()
     local_clip = bool(clip and ffmpeg_exe)
+
+    if local_clip and not ffmpeg_exe:
+        raise ValueError("أداة ffmpeg مطلوبة لإتمام عملية الاقتطاع وهي غير متوفرة على الخادم")
 
     opts = _ydl_opts({
         "outtmpl": str(out_dir / "%(title).80s.%(ext)s"),
@@ -2148,7 +2153,6 @@ def site_icon(request: Request):
 
 
 @app.get("/")
-@app.head("/")
 def home():
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
