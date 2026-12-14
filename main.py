@@ -595,6 +595,7 @@ def _is_buryable_error(exc):
         return True
     low = s.lower()
     return ("does not look like a Netscape" in s
+            or "فشل دمج" in s
             or "no longer valid" in s
             or "timed out" in low or "timeout" in low
             or "connection reset" in low
@@ -1627,7 +1628,24 @@ def _download_one_item(job, cfg, url, out_dir: Path, known_info=None):
                 raise ValueError("تعذر تجهيز ملف المصدر للاقتطاع")
             source = got[0]
             if _is_intermediate_name(source):
-                raise ValueError("فشل دمج مسارَي الفيديو والصوت قبل الاقتطاع — أعد المحاولة")
+                # yt-dlp left separate tracks (its merge postprocessor did
+                # not combine them). Mux the pair ourselves with ffmpeg
+                # -c copy instead of failing the job.
+                _vids = [p for p in got if p.suffix.lower() in (".mp4", ".webm", ".mkv")]
+                _auds = [p for p in got if p.suffix.lower() in (".m4a", ".mp4", ".opus", ".mp3", ".aac", ".ogg")]
+                _muxed = None
+                if _vids and _auds and ffmpeg_exe:
+                    _stem = re.sub(r"\.f\d+[-\d]*$", "", _vids[0].stem) or _vids[0].stem
+                    _ext = ".mp4" if (_vids[0].suffix.lower() == ".mp4" and _auds[0].suffix.lower() in (".m4a", ".mp4")) else ".mkv"
+                    _cand = src_dir / (_stem + _ext)
+                    _rc2, _err2 = _run_ffmpeg_trim(job, [ffmpeg_exe, "-y", "-i", str(_vids[0]), "-i", str(_auds[0]), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", str(_cand)], timeout_sec=900)
+                    if _rc2 == 0 and _cand.exists() and _cand.stat().st_size > 0:
+                        _muxed = _cand
+                if _muxed is not None:
+                    _job_log(job, "[نظام] تم دمج مسارَي الفيديو والصوت يدوياً قبل الاقتطاع")
+                    source = _muxed
+                else:
+                    raise ValueError("فشل دمج مسارَي الفيديو والصوت قبل الاقتطاع — أعد المحاولة")
         s_sec, e_sec = clip
         clip_dur = e_sec - s_sec
         if is_audio:
