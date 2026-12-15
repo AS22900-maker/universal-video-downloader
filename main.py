@@ -578,7 +578,7 @@ def _cookie_file():
 # visionos first (best format catalogue from a datacenter IP in practice);
 # mweb/web_embedded are extra no-cookie fallbacks from 2026 field reports.
 # Every attempt is still IP-scored, so rotation only helps intermittently.
-_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["ios"], ["android"], ["tv"], ["mweb"], ["web_embedded"], ["web"]]
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["tv"], ["web_embedded"], ["tv_downgraded"], ["mweb"], ["web_creator"], ["ios"], ["android"], ["web"]]
 
 
 def _is_bot_error(exc):
@@ -675,6 +675,9 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
             if clients == ["web"]:
                 opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
                 opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
+            if any(c in ("tv", "web_embedded", "tv_downgraded", "web_creator") for c in clients):
+                # Fewer HTTP calls per attempt = less rate-limit pressure.
+                opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
     else:
         opts["extractor_args"] = {"youtube": {"player_client": clients or ["visionos"]}}
         if clients == ["web"]:
@@ -682,6 +685,8 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
             # when the webpage client is also web; using the safari webpage
             # client avoids that path (PO token + EJS JS runtime still apply).
             opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
+            opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
+        if any(c in ("tv", "web_embedded", "tv_downgraded", "web_creator") for c in (clients or [])):
             opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
         # Persistent VISITOR cookies (no auth): seeded from youtube.com
         # responses and reused across extractions so requests look like a
@@ -691,6 +696,12 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
             opts["cookiefile"] = str(Path(tempfile.gettempdir()) / "yt_visitor_cookies.txt")
         except Exception:
             pass
+
+    # Point the bgutil plugin at the local PO server explicitly (it also
+    # auto-discovers 127.0.0.1:4416; explicit is immune to env overrides).
+    opts.setdefault("extractor_args", {}).setdefault(
+        "youtubepot-bgutilhttp", {"base_url": "http://127.0.0.1:4416"}
+    )
 
     # Optional generic egress proxy (http(s)/socks5 URL with credentials,
     # e.g. "socks5://user:pass@host:port"). YouTube bot-walls datacenter

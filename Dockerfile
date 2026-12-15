@@ -23,6 +23,7 @@ RUN git clone --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdl
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1
+ENV YT_DLP_POT_PROVIDER_URL=http://127.0.0.1:4416
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
