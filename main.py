@@ -584,7 +584,8 @@ _YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["tv"], ["web_embedded"], ["tv_
 def _is_bot_error(exc):
     s = str(exc)
     return ("Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
-            or "Please sign in" in s or "new_player_ytcfg" in s)
+            or "Please sign in" in s or "needs to be reloaded" in s
+            or "new_player_ytcfg" in s)
 
 
 def _is_buryable_error(exc):
@@ -609,6 +610,7 @@ def _is_buryable_error(exc):
             or "requested format is not available" in low
             or "format is not available" in low
             or "please sign in" in low
+            or "page needs to be reloaded" in low
             or "only images are available" in low)
 
 
