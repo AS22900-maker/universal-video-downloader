@@ -761,11 +761,19 @@ def _extract_info_sync_raw(url: str):
     # ("Please sign in"), no-cookie clients (tv/web_embedded need no PO
     # token) get tried within the first seconds instead of after every
     # authenticated client has failed.
-    _attempts = []
+    # Cookieless-first (Cobalt model): no-PO visitor clients (tv,
+    # web_embedded, android_vr) run before any authenticated attempt, so
+    # the single operator session is only spent when anonymous extraction
+    # from this IP is already being refused.
+    _attempts = [
+        (["tv"], False),
+        (["web_embedded"], False),
+        (["android_vr"], False),
+    ]
     for _c in _YT_CLIENT_SETS:
         _attempts.append((_c, True))
         _attempts.append((_c, False))
-    _attempts += [(_YT_CLIENT_SETS[0], True), (_YT_CLIENT_SETS[1], True)]
+    _attempts += [(_YT_CLIENT_SETS[0], False), (_YT_CLIENT_SETS[0], True)]
     _attempts *= 2
     for _clients, _auth in _attempts:
         try:
