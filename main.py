@@ -578,7 +578,7 @@ def _cookie_file():
 # visionos first (best format catalogue from a datacenter IP in practice);
 # mweb/web_embedded are extra no-cookie fallbacks from 2026 field reports.
 # Every attempt is still IP-scored, so rotation only helps intermittently.
-_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["tv"], ["web_embedded"], ["tv_downgraded"], ["mweb"], ["web_creator"], ["ios"], ["android"], ["web"]]
+_YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["tv"], ["web_embedded"], ["tv_downgraded"], ["default", "mweb"], ["mweb"], ["web_creator"], ["ios"], ["android"], ["web"]]
 
 
 def _is_bot_error(exc):
@@ -678,7 +678,7 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
             if clients == ["web"]:
                 opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
                 opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
-            if any(c in ("tv", "web_embedded", "tv_downgraded", "web_creator") for c in clients):
+            if any(c in ("tv", "web_embedded", "tv_downgraded") for c in clients):
                 # Fewer HTTP calls per attempt = less rate-limit pressure.
                 opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
     else:
@@ -689,7 +689,7 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
             # client avoids that path (PO token + EJS JS runtime still apply).
             opts["extractor_args"]["youtube"]["webpage_client"] = ["web_safari"]
             opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
-        if any(c in ("tv", "web_embedded", "tv_downgraded", "web_creator") for c in (clients or [])):
+        if any(c in ("tv", "web_embedded", "tv_downgraded") for c in (clients or [])):
             opts["extractor_args"]["youtube"]["player_skip"] = ["webpage"]
         # Persistent VISITOR cookies (no auth): seeded from youtube.com
         # responses and reused across extractions so requests look like a
@@ -771,6 +771,7 @@ def _extract_info_sync_raw(url: str):
     # the single operator session is only spent when anonymous extraction
     # from this IP is already being refused.
     _attempts = [
+        (["visionos"], False),
         (["tv"], False),
         (["web_embedded"], False),
         (["android_vr"], False),
