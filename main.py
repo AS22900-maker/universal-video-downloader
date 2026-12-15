@@ -615,14 +615,14 @@ _LAST_PLAYER_TS = 0.0
 
 
 def _player_gate():
-    """Stagger YoutubeDL creations globally (min 4s apart) so parallel
+    """Stagger YoutubeDL creations globally (min 2s apart) so parallel
     jobs don't burst the session/IP player endpoints simultaneously —
     bursts trip YouTube's per-session rate limit (up to an hour)."""
     global _LAST_PLAYER_TS
     with _PLAYER_GATE_LOCK:
         _now = time.time()
-        _wait = max(0.0, (_LAST_PLAYER_TS + 4.0) - _now)
-        _LAST_PLAYER_TS = max(_now, _LAST_PLAYER_TS + 4.0)
+        _wait = max(0.0, (_LAST_PLAYER_TS + 2.0) - _now)
+        _LAST_PLAYER_TS = max(_now, _LAST_PLAYER_TS + 2.0)
     if _wait:
         time.sleep(_wait)
 
@@ -749,7 +749,7 @@ def _extract_info_sync_raw(url: str):
                 raise
             if not _is_buryable_error(_ex):
                 raise
-            if time.time() - _cycle_start > 45:
+            if time.time() - _cycle_start > 20:
                 # Hard budget: surface the failure instead of spinning for
                 # minutes (the measured worst case was ~140s of cycling).
                 raise
