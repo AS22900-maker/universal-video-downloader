@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
@@ -614,6 +615,20 @@ _PLAYER_GATE_LOCK = threading.Lock()
 _LAST_PLAYER_TS = 0.0
 
 
+def _pot_invalidate():
+    """Re-roll a bad cached PO integrity token (bgutil issue #285: about
+    half of minted integrity tokens make googlevideo answer 403 for ~12h
+    per server process; /invalidate_it + /invalidate_caches forces a fresh
+    mint on the next token request). Best-effort, never fatal."""
+    for _path in ("/invalidate_it", "/invalidate_caches"):
+        try:
+            _req = urllib.request.Request("http://127.0.0.1:4416" + _path, data=b"", method="POST")
+            with urllib.request.urlopen(_req, timeout=5) as _resp:
+                _resp.read(256)
+        except Exception:
+            pass
+
+
 def _player_gate():
     """Stagger YoutubeDL creations globally (min 2s apart) so parallel
     jobs don't burst the session/IP player endpoints simultaneously —
@@ -753,6 +768,8 @@ def _extract_info_sync_raw(url: str):
                 # Hard budget: surface the failure instead of spinning for
                 # minutes (the measured worst case was ~140s of cycling).
                 raise
+            if "403" in _low:
+                _pot_invalidate()
             time.sleep(1)
     else:
         raise _last_ex
@@ -1908,6 +1925,8 @@ def _job_worker(job_id):
                     if job.get("cancel"):
                         raise DownloadCancelled("USER_CANCELLED")
                     if _is_buryable_error(item_ex):
+                        if "403" in str(item_ex):
+                            _pot_invalidate()
                         _cur = cfg.get("_clients")
                         _nxt = None
                         if _cur is None:
