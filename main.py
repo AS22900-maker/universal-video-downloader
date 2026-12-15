@@ -584,7 +584,7 @@ _YT_CLIENT_SETS = [["visionos"], ["android_vr"], ["tv"], ["web_embedded"], ["tv_
 def _is_bot_error(exc):
     s = str(exc)
     return ("Sign in to confirm" in s or "not a bot" in s or "confirm you" in s
-            or "new_player_ytcfg" in s)
+            or "Please sign in" in s or "new_player_ytcfg" in s)
 
 
 def _is_buryable_error(exc):
@@ -608,6 +608,7 @@ def _is_buryable_error(exc):
             or "isn't available" in low
             or "requested format is not available" in low
             or "format is not available" in low
+            or "please sign in" in low
             or "only images are available" in low)
 
 
@@ -756,11 +757,16 @@ def _extract_info_sync_raw(url: str):
     # The wall is intermittent per client/session, so the expanded cycle
     # recovers the overwhelming majority of failures inside this request.
     _cycle_start = time.time()
-    _attempts = (
-        [(_c, True) for _c in _YT_CLIENT_SETS]
-        + [(_c, False) for _c in _YT_CLIENT_SETS]
-        + [(_YT_CLIENT_SETS[0], True), (_YT_CLIENT_SETS[1], True)]
-    ) * 2
+    # Interleave auth/visitor per client: when the operator session dies
+    # ("Please sign in"), no-cookie clients (tv/web_embedded need no PO
+    # token) get tried within the first seconds instead of after every
+    # authenticated client has failed.
+    _attempts = []
+    for _c in _YT_CLIENT_SETS:
+        _attempts.append((_c, True))
+        _attempts.append((_c, False))
+    _attempts += [(_YT_CLIENT_SETS[0], True), (_YT_CLIENT_SETS[1], True)]
+    _attempts *= 2
     for _clients, _auth in _attempts:
         try:
             with yt_dlp.YoutubeDL(_ydl_opts({"extract_flat": "in_playlist", "extractor_retries": 1}, clients=_clients, use_auth=_auth)) as ydl:
