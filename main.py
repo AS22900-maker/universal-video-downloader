@@ -705,6 +705,9 @@ def _ydl_opts(extra=None, clients=None, use_auth=True):
     opts.setdefault("extractor_args", {}).setdefault(
         "youtubepot-bgutilhttp", {"base_url": "http://127.0.0.1:4416"}
     )
+    # Include SABR-protocol variants as fallbacks (the SABR fork build
+    # downloads them natively; https formats still win when present).
+    opts["extractor_args"].setdefault("youtube", {})["formats"] = "duplicate"
 
     # Optional generic egress proxy (http(s)/socks5 URL with credentials,
     # e.g. "socks5://user:pass@host:port"). YouTube bot-walls datacenter

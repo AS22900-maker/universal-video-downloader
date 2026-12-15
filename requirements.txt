@@ -1,7 +1,8 @@
 fastapi==0.166.0
 uvicorn[standard]==0.56.0
-yt-dlp==2026.12.06
+yt-dlp @ https://github.com/bashonly/yt-dlp/archive/619e829cff27447479bd44de3e476cb4dd6fc665.tar.gz
 curl-cffi==0.17.0
 httpx==0.29.0
 bgutil-ytdlp-pot-provider==2.0.2
+protobug==1.0.0
 yt-dlp-ejs==0.9.0
