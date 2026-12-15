@@ -895,7 +895,7 @@ def _extract_info_sync_raw(url: str):
 # (page reopens, refreshes) reuse the first extraction instead of hitting
 # YouTube again — every avoided extraction extends the egress IP's life.
 _INFO_CACHE = {}
-_INFO_CACHE_TTL = 600
+_INFO_CACHE_TTL = 1800
 # Cap concurrent LIVE extractions: a burst of visitors queues here instead
 # of smashing YouTube from one egress IP in the same second (which trips
 # the bot wall for everyone). Cache hits never wait on this.
@@ -2186,11 +2186,17 @@ def health():
         disk_free_mb = shutil.disk_usage(tempfile.gettempdir()).free // (1024 * 1024)
     except Exception:
         disk_free_mb = None
+    try:
+        with socket.create_connection(("127.0.0.1", 4416), timeout=1):
+            pot_ok = True
+    except Exception:
+        pot_ok = False
     return {
         "status": "ok",
         "yt_dlp": yt_dlp.version.__version__,
         "ffmpeg": bool(_find_ffmpeg()),
         "aria2": _aria2c_available(),
+        "pot": pot_ok,
         "disk_free_mb": disk_free_mb,
     }
 
